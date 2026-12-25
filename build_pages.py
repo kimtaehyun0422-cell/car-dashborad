@@ -30,6 +30,57 @@ CSS = CSS.replace("max-height: 430px", "max-height: 500px")
 ICONS = dict(_base.ICONS)
 ICONS["X"] = '<path d="M6 6l12 12M18 6L6 18"/>'
 SHARED_JS = _base.SHARED_JS
+
+# 날씨 아이콘 9종 — 24×24 뷰박스 선형 SVG(이모지·그라데이션 0, 기존 .ic 와 같은 1.7px 단색 선).
+# WMO weather_code 는 wmoText() 의 한글 구분(맑음/대체로 맑음·구름 조금/흐림/안개/이슬비·비/눈/소나기/뇌우)으로
+# 매핑되고, 그 구분이 아래 아이콘 키로 이어진다.
+_WX_CLOUD = "M7.1 18.5h9.8a4.1 4.1 0 0 0 .8-8.1A5.7 5.7 0 0 0 6.9 9.6a4.45 4.45 0 0 0 .2 8.9Z"
+WX_ICONS = {
+    "clear": (
+        '<circle cx="12" cy="12" r="4.2"/>'
+        '<path d="M12 2.4v2.7M12 18.9v2.7M2.4 12h2.7M18.9 12h2.7'
+        'M5.2 5.2l1.9 1.9M16.9 16.9l1.9 1.9M18.8 5.2l-1.9 1.9M7.1 16.9l-1.9 1.9"/>'
+    ),
+    "mostly": (
+        '<path d="M6.33 10.12A3 3 0 1 1 10.32 6.13"/>'
+        '<path d="M7.6 1.9v1.6M2.4 7.4h1.7M4.4 4.9l-1.1-1.1M9.9 5.1l1.1-1.1"/>'
+        '<g transform="translate(6.36 6.68) scale(0.72)"><path d="' + _WX_CLOUD + '"/></g>'
+    ),
+    "cloudy": '<path d="' + _WX_CLOUD + '"/>',
+    "fog": (
+        '<g transform="translate(1.9 -0.4) scale(0.84)"><path d="' + _WX_CLOUD + '"/></g>'
+        '<path d="M4 17.9h16M6.2 21h11.6"/>'
+    ),
+    "rain": (
+        '<g transform="translate(1.9 -1.6) scale(0.84)"><path d="' + _WX_CLOUD + '"/></g>'
+        '<path d="M8.3 16.6l-1 3.4M12.2 16.6l-1 3.4M16.1 16.6l-1 3.4"/>'
+    ),
+    "shower": (
+        '<path d="M5.7 8.96A2.6 2.6 0 1 1 9.16 5.5"/>'
+        '<path d="M6.8 1.9v1.4M2.4 6.6h1.5M4.1 4.1l1 1M9.6 4.1l-1 1"/>'
+        '<g transform="translate(8.22 4.93) scale(0.62)"><path d="' + _WX_CLOUD + '"/></g>'
+        '<path d="M11.6 18.4l-.8 2.8M15.8 18.4l-.8 2.8M20 18.4l-.8 2.8"/>'
+    ),
+    "snow": (
+        '<g transform="translate(1.9 -1.8) scale(0.84)"><path d="' + _WX_CLOUD + '"/></g>'
+        '<path d="M7.6 16.9v3.4M6.13 17.75l2.94 1.7M9.07 17.75l-2.94 1.7'
+        'M12 18.7v3.4M10.53 19.55l2.94 1.7M13.47 19.55l-2.94 1.7'
+        'M16.4 16.9v3.4M14.93 17.75l2.94 1.7M17.87 17.75l-2.94 1.7"/>'
+    ),
+    "thunder": (
+        '<g transform="translate(1.9 -2.4) scale(0.84)"><path d="' + _WX_CLOUD + '"/></g>'
+        '<path d="M14 14.2l-2.9 4.3h3.2l-2.5 4.1"/>'
+    ),
+    "unset": (
+        '<g transform="translate(0.9 1.2) scale(0.9)"><path d="' + _WX_CLOUD + '"/></g>'
+        '<path d="M8.8 12.6h6.4"/>'
+    ),
+}
+
+
+def wx_svg(key: str) -> str:
+    body = WX_ICONS.get(key, WX_ICONS["unset"])
+    return f'<svg class="ic wx-wxsvg" viewBox="0 0 24 24" aria-hidden="true">{body}</svg>'
 WEATHER_JS_RAW = _base.STANDALONE_WEATHER_JS
 
 # 전체화면: 상단 '전체화면' 버튼을 없애고, 로드 시 조용히 전체화면을 시도한 뒤
@@ -164,6 +215,58 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
   .pr-field input, .sched-input { min-height: 34px; padding: 5px 8px; font-size: 13px; }
   .btn-ghost, .btn-primary { min-height: 36px; padding: 0 12px; font-size: 13px; }
   .modal-foot { margin-top: 8px; }
+}
+
+/* ---------- weather hero: 큰 날씨 아이콘 · 큰 기온 · 큰 지역명 ---------- */
+.wx-main { align-items: center; gap: 10px 14px; flex-wrap: nowrap; margin-top: 12px; }
+.wx-ic { width: 56px; height: 56px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; color: var(--text); }
+.wx-ic .ic { width: 100%; height: 100%; }
+.wx-wxsvg { stroke-width: 1.7; }
+.wx-temp { font-size: clamp(62px, 17vw, 104px); }
+.wx-sub { gap: 3px; padding-bottom: 0; margin-top: 8px; }
+.wx-region {
+  font-size: clamp(17px, 4.8vw, 21px); font-weight: 700; line-height: 1.22; letter-spacing: -0.01em;
+  color: var(--text); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.wx-feels { font-size: clamp(13.5px, 3.6vw, 16px); font-weight: 600; color: var(--quiet); line-height: 1.3; white-space: normal; }
+
+/* wide landscape: 시계·날짜 확대와 사이 여백, 날씨 카드 확대, 열 비율 조정 */
+@media (min-width: 680px) and (orientation: landscape) {
+  .dash { padding: clamp(10px, 2.2vh, 24px) clamp(20px, 2.2vw, 44px); }
+  .grid { grid-template-columns: minmax(0, 1.46fr) minmax(0, 1.11fr) minmax(0, 0.87fr); gap: clamp(14px, 1.6vw, 30px); }
+  .clock-hm { font-size: clamp(84px, min(28vh, 12.7vw), 220px); }
+  .clock-sec { font-size: clamp(26px, min(8.4vh, 3.8vw), 66px); margin-left: clamp(4px, 0.45vw, 8px); }
+  .dateline { margin-top: clamp(12px, 3.2vh, 32px); font-size: clamp(16px, min(5.2vh, 2.25vw), 34px); line-height: 1.3; }
+
+  .wx-main { margin-top: clamp(6px, 2.2vh, 20px); gap: clamp(8px, 1.2vw, 18px); }
+  .wx-ic { width: clamp(46px, 11vh, 64px); height: clamp(46px, 11vh, 64px); }
+  .wx-temp { font-size: clamp(52px, min(14.6vh, 6.6vw), 84px); }
+  .wx-sub { margin-top: clamp(4px, 1.3vh, 12px); gap: clamp(1px, 0.4vh, 4px); padding-bottom: 0; }
+  .wx-region { font-size: clamp(15px, min(3.7vh, 1.75vw), 24px); }
+  .wx-feels { font-size: clamp(12.5px, min(2.9vh, 1.4vw), 19px); }
+  .wx-metrics { margin-top: auto; padding-top: clamp(8px, 2.1vh, 22px); gap: clamp(5px, 1.3vh, 12px) clamp(10px, 1.5vw, 24px); }
+  .wx-metric dt { font-size: clamp(11px, 1.95vh, 17px); margin-bottom: 1px; }
+  .wx-metric dd { font-size: clamp(14px, min(3.1vh, 1.4vw), 24px); }
+  .wx-foot { margin-top: clamp(6px, 1.5vh, 16px); }
+}
+
+/* short landscape phone: 컴팩트에서도 시계·날짜·날씨 아이콘/기온 확대 */
+@media (min-width: 680px) and (orientation: landscape) and (max-height: 500px) {
+  .grid { grid-template-columns: minmax(0, 1.22fr) minmax(0, 1.2fr) minmax(0, 0.86fr); }
+  .clock-hm { font-size: clamp(44px, min(31.5vh, 11vw), 150px); }
+  .clock-sec { font-size: clamp(16px, min(9.5vh, 3.3vw), 45px); }
+  .dateline { margin-top: clamp(8px, 3vh, 18px); font-size: clamp(13px, min(5.4vh, 2.1vw), 26px); line-height: 1.28; gap: 0 0.35em; }
+
+  .wx-main { margin-top: 2px; gap: 8px; }
+  .wx-ic { width: clamp(34px, 10vh, 56px); height: clamp(34px, 10vh, 56px); }
+  .wx-temp { font-size: clamp(40px, min(14.5vh, 5.6vw), 74px); }
+  .wx-sub { margin-top: 3px; gap: 1px; padding-bottom: 0; }
+  .wx-region { font-size: clamp(13px, min(3.9vh, 1.7vw), 20px); }
+  .wx-feels { font-size: clamp(11.5px, min(2.8vh, 1.3vw), 16px); }
+  .wx-metrics { margin-top: auto; padding-top: 4px; gap: 3px 8px; }
+  .wx-metric dt { font-size: 10px; margin-bottom: 0; }
+  .wx-metric dd { font-size: clamp(11.5px, min(2.9vh, 1.3vw), 16px); }
 }
 """
 
@@ -501,13 +604,15 @@ def build_weather_js() -> str:
         "  function applySnapshot(noteText) {\n"
         "    if (window.__carDashSetSun) window.__carDashSetSun(null, null);\n"
         "    el.temp.textContent = '—';\n"
-        "    el.feels.textContent = '위치 미설정';\n"
+        "    el.feels.textContent = '';\n"
         "    el.max.textContent = '—';\n"
         "    el.min.textContent = '—';\n"
         "    el.wind.textContent = '—';\n"
         "    el.pm.textContent = '—';\n"
         "    setGrade('');\n"
         "    el.basis.textContent = '위치 미설정';\n"
+        "    if (el.region) el.region.textContent = '위치 미설정';\n"
+        "    setWeatherIcon('unset');\n"
         "    if (el.dot) el.dot.classList.remove('live');\n"
         "    el.note.textContent = noteText || '위치 미설정 · 현재 위치 갱신을 눌러 주세요';\n"
         "  }\n"
@@ -519,8 +624,52 @@ def build_weather_js() -> str:
     js = _replace_once(
         js,
         "    el.basis.textContent = '현재 위치 · ' + (regionName || (lat.toFixed(2) + ', ' + lng.toFixed(2)));",
-        "    el.basis.textContent = '현재 위치 · ' + (regionName || '위치 확인 중');",
+        "    el.basis.textContent = '현재 위치';\n"
+        "    if (el.region) el.region.textContent = regionName || '위치 확인 중';",
         "updateBasis fallback",
+    )
+
+    # 큰 날씨 아이콘(인라인 SVG 9종) + 큰 지역명 요소를 날씨 스크립트에 연결.
+    # 저장 구조(localStorage)는 그대로 두고, 기존에 저장해 둔 w.desc(한글 날씨 구분)로 아이콘을 고른다.
+    wx_defs = (
+        "  var WX_KEY = 'car_dash_weather';\n"
+        "  /* WMO weather_code → wmoText() 한글 구분 → 아이콘 키\n"
+        "     0 맑음 / 1–2 대체로 맑음·구름 조금 / 3 흐림 / 45·48 안개 / 51–57 이슬비·비 /\n"
+        "     61–67 비 / 71–77 눈 / 80–82 소나기 / 85–86 눈 소나기 / 95+ 뇌우 / 그 외 미설정 */\n"
+        "  var WX_ICONS = " + json.dumps(WX_ICONS, ensure_ascii=False) + ";\n"
+        "  function wxIconKey(desc) {\n"
+        "    var d = String(desc || '');\n"
+        "    if (d === '맑음') return 'clear';\n"
+        "    if (d === '대체로 맑음' || d === '구름 조금') return 'mostly';\n"
+        "    if (d === '흐림') return 'cloudy';\n"
+        "    if (d === '안개') return 'fog';\n"
+        "    if (d === '이슬비' || d === '비') return 'rain';\n"
+        "    if (d === '소나기') return 'shower';\n"
+        "    if (d === '눈' || d === '눈 소나기') return 'snow';\n"
+        "    if (d === '뇌우') return 'thunder';\n"
+        "    return 'unset';\n"
+        "  }\n"
+        "  function setWeatherIcon(key) {\n"
+        "    if (!el.icon) return;\n"
+        "    var k = WX_ICONS[key] ? key : 'unset';\n"
+        "    el.icon.innerHTML = '<svg class=\"ic wx-wxsvg\" viewBox=\"0 0 24 24\" aria-hidden=\"true\">' + WX_ICONS[k] + '</svg>';\n"
+        "    el.icon.setAttribute('data-wx', k);\n"
+        "  }\n"
+    )
+    js = _replace_once(js, "  var WX_KEY = 'car_dash_weather';", wx_defs, "wx icon defs")
+    js = _replace_once(
+        js,
+        "    temp: document.getElementById('wTemp'),",
+        "    temp: document.getElementById('wTemp'),\n"
+        "    icon: document.getElementById('wIcon'),\n"
+        "    region: document.getElementById('wRegion'),",
+        "el icon/region",
+    )
+    js = _replace_once(
+        js,
+        "  function applyWeather(w, lat, lng, ts, cached) {\n    el.temp.textContent = String(w.temp);",
+        "  function applyWeather(w, lat, lng, ts, cached) {\n    setWeatherIcon(wxIconKey(w && w.desc));\n    el.temp.textContent = String(w.temp);",
+        "applyWeather icon",
     )
     js = _replace_once(
         js,
@@ -580,10 +729,12 @@ def build_html() -> str:
         <span class="basis"><span class="dot" id="wDot" aria-hidden="true"></span><span id="wBasis">위치 미설정</span></span>
       </div>
       <div class="wx-main">
+        <span class="wx-ic" id="wIcon" data-wx="unset" aria-hidden="true">{wx_svg('unset')}</span>
         <div class="wx-temp"><span id="wTemp">—</span><span class="unit">°C</span></div>
-        <div class="wx-sub">
-          <div class="wx-feels" id="wFeels">위치 미설정</div>
-        </div>
+      </div>
+      <div class="wx-sub">
+        <div class="wx-region" id="wRegion">위치 미설정</div>
+        <div class="wx-feels" id="wFeels"></div>
       </div>
       <dl class="wx-metrics">
         <div class="wx-metric"><dt>최고</dt><dd id="wMax">—</dd></div>
@@ -733,7 +884,7 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" widt
 """
 
 SW_JS = r"""/* 차량 대시보드 서비스 워커 — 네트워크 우선, 오프라인일 때만 캐시 */
-const CACHE = 'car-dashboard-v3';
+const CACHE = 'car-dashboard-v4';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
