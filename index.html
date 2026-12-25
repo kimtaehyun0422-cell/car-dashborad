@@ -346,16 +346,16 @@ ul { list-style: none; }
 .sched-list li { display: block; }
 .sched-list li::before { content: none; }
 .sched .sched-empty { color: var(--faint); font-weight: 500; font-size: .72em; }
-/* 네이버지도 타일: 흰 배경 + 네이버 초록 글씨 (야간·주간 공통, 그라데이션 없음) */
+/* 네이버지도 타일: 야간엔 어두운 카드 배경 + 선명한 네이버 초록 글씨, 주간엔 흰 배경 + 네이버 초록 (그라데이션 없음) */
 @media (min-width: 680px) and (orientation: landscape) {
   /* 실제 보이는 높이(--app-h, JS가 설정)로 맞춰 숨은 툴바만큼 넘치지 않게 한다. */
   .dash { height: var(--app-h, 100dvh); }
 }
-.act.is-map { background: #FFFFFF; border: 1px solid #D8DDD9; }
-.act.is-map .ic, .act.is-map .act-label { color: #028A3F; }
-.act.is-map .act-sub { color: #4A554E; }
-.act.is-map:active { background: #EEF5F0; }
-html[data-theme="light"] .act.is-map { background: #FFFFFF; }
+.act.is-map { background: #15181C; border: 1px solid var(--line); }
+.act.is-map .ic, .act.is-map .act-label { color: #22C55E; }
+.act.is-map .act-sub { color: var(--quiet); }
+.act.is-map:active { background: #16261D; }
+html[data-theme="light"] .act.is-map { background: #FFFFFF; border-color: #D8DDD9; }
 html[data-theme="light"] .act.is-map .ic, html[data-theme="light"] .act.is-map .act-label { color: #028A3F; }
 html[data-theme="light"] .act.is-map .act-sub { color: #4A554E; }
 html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
@@ -488,7 +488,7 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
 <body class="v-standalone">
 <div class="dash">
   <header class="topbar">
-    <h1 class="brand">차량 대시보드</h1>
+    <h1 class="brand" id="brandTitle">차량 대시보드</h1>
     <div class="controls">
       <div class="seg" role="group" aria-label="화면 테마 모드">
         <button type="button" class="seg-btn" data-theme-mode="auto" aria-pressed="true">자동</button>
@@ -649,6 +649,12 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
       }
       if (sched.length) localStorage.setItem('car_dash_schedule', JSON.stringify(sched));
       else localStorage.removeItem('car_dash_schedule');
+    }
+    if (data && typeof data.car === 'string') {
+      /* car만 들어 있는 #setup= 이면 places·parking·schedule은 그대로 둔다. */
+      var carName = data.car.replace(/\s+/g, ' ').trim().slice(0, 40);
+      if (carName) localStorage.setItem('car_dash_car_name', carName);
+      else localStorage.removeItem('car_dash_car_name');
     }
     window.__carDashSetupApplied = true;
   } catch (e) {}
@@ -1255,6 +1261,7 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
   var PLACES_KEY = 'car_dash_places';
   var PARK_KEY = 'car_dash_parking';
   var SCHED_KEY = 'car_dash_schedule';
+  var CAR_KEY = 'car_dash_car_name';
   var MAX_SCHED = 8;
   var DEFAULT_LABELS = { home: '집', work: '회사', extra: '목적지' };
 
@@ -1458,6 +1465,16 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
       toast(denied ? '위치 권한이 없어 주차 위치를 저장하지 못했습니다.' : '현재 위치를 확인하지 못했습니다. 다시 시도해 주세요.');
     }, { enableHighAccuracy: true, timeout: 9000, maximumAge: 0 });
   });
+
+  /* ---------------- 차량 이름 (상단 브랜드) ---------------- */
+  var brandTitle = document.getElementById('brandTitle');
+  function renderCarName() {
+    if (!brandTitle) return;
+    var name = '';
+    try { name = String(localStorage.getItem(CAR_KEY) || '').replace(/\s+/g, ' ').trim().slice(0, 40); } catch (e) {}
+    brandTitle.textContent = name || '차량 대시보드';
+  }
+  renderCarName();
 
   renderPlaces();
   renderSchedule();

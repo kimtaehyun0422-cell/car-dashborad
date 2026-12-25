@@ -131,16 +131,16 @@ EXTRA_CSS = r"""
 .sched-list li { display: block; }
 .sched-list li::before { content: none; }
 .sched .sched-empty { color: var(--faint); font-weight: 500; font-size: .72em; }
-/* 네이버지도 타일: 흰 배경 + 네이버 초록 글씨 (야간·주간 공통, 그라데이션 없음) */
+/* 네이버지도 타일: 야간엔 어두운 카드 배경 + 선명한 네이버 초록 글씨, 주간엔 흰 배경 + 네이버 초록 (그라데이션 없음) */
 @media (min-width: 680px) and (orientation: landscape) {
   /* 실제 보이는 높이(--app-h, JS가 설정)로 맞춰 숨은 툴바만큼 넘치지 않게 한다. */
   .dash { height: var(--app-h, 100dvh); }
 }
-.act.is-map { background: #FFFFFF; border: 1px solid #D8DDD9; }
-.act.is-map .ic, .act.is-map .act-label { color: #028A3F; }
-.act.is-map .act-sub { color: #4A554E; }
-.act.is-map:active { background: #EEF5F0; }
-html[data-theme="light"] .act.is-map { background: #FFFFFF; }
+.act.is-map { background: #15181C; border: 1px solid var(--line); }
+.act.is-map .ic, .act.is-map .act-label { color: #22C55E; }
+.act.is-map .act-sub { color: var(--quiet); }
+.act.is-map:active { background: #16261D; }
+html[data-theme="light"] .act.is-map { background: #FFFFFF; border-color: #D8DDD9; }
 html[data-theme="light"] .act.is-map .ic, html[data-theme="light"] .act.is-map .act-label { color: #028A3F; }
 html[data-theme="light"] .act.is-map .act-sub { color: #4A554E; }
 html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
@@ -332,6 +332,12 @@ SETUP_JS = r"""
       if (sched.length) localStorage.setItem('car_dash_schedule', JSON.stringify(sched));
       else localStorage.removeItem('car_dash_schedule');
     }
+    if (data && typeof data.car === 'string') {
+      /* car만 들어 있는 #setup= 이면 places·parking·schedule은 그대로 둔다. */
+      var carName = data.car.replace(/\s+/g, ' ').trim().slice(0, 40);
+      if (carName) localStorage.setItem('car_dash_car_name', carName);
+      else localStorage.removeItem('car_dash_car_name');
+    }
     window.__carDashSetupApplied = true;
   } catch (e) {}
   try {
@@ -360,6 +366,7 @@ PAGES_JS = r"""
   var PLACES_KEY = 'car_dash_places';
   var PARK_KEY = 'car_dash_parking';
   var SCHED_KEY = 'car_dash_schedule';
+  var CAR_KEY = 'car_dash_car_name';
   var MAX_SCHED = 8;
   var DEFAULT_LABELS = { home: '집', work: '회사', extra: '목적지' };
 
@@ -563,6 +570,16 @@ PAGES_JS = r"""
       toast(denied ? '위치 권한이 없어 주차 위치를 저장하지 못했습니다.' : '현재 위치를 확인하지 못했습니다. 다시 시도해 주세요.');
     }, { enableHighAccuracy: true, timeout: 9000, maximumAge: 0 });
   });
+
+  /* ---------------- 차량 이름 (상단 브랜드) ---------------- */
+  var brandTitle = document.getElementById('brandTitle');
+  function renderCarName() {
+    if (!brandTitle) return;
+    var name = '';
+    try { name = String(localStorage.getItem(CAR_KEY) || '').replace(/\s+/g, ' ').trim().slice(0, 40); } catch (e) {}
+    brandTitle.textContent = name || '차량 대시보드';
+  }
+  renderCarName();
 
   renderPlaces();
   renderSchedule();
@@ -768,7 +785,7 @@ def build_html() -> str:
 <body class="v-standalone">
 <div class="dash">
   <header class="topbar">
-    <h1 class="brand">차량 대시보드</h1>
+    <h1 class="brand" id="brandTitle">차량 대시보드</h1>
     <div class="controls">
       <div class="seg" role="group" aria-label="화면 테마 모드">
         <button type="button" class="seg-btn" data-theme-mode="auto" aria-pressed="true">자동</button>
@@ -884,7 +901,7 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" widt
 """
 
 SW_JS = r"""/* 차량 대시보드 서비스 워커 — 네트워크 우선, 오프라인일 때만 캐시 */
-const CACHE = 'car-dashboard-v5';
+const CACHE = 'car-dashboard-v6';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -934,7 +951,7 @@ README = """# 차량 대시보드 (GitHub Pages)
 - 주소: https://kimtaehyun0422-cell.github.io/car-dashborad/
 - 공개 파일에는 개인 위치·일정 정보가 들어 있지 않습니다. 모든 기본값은 `위치 미설정`, `주차 기록 없음`, `목적지 미설정`, `등록된 일정 없음`입니다.
 - 개인 장소·마지막 주차·오늘 일정은 기기에서만 `localStorage`에 저장됩니다.
-- `#setup=<base64url JSON>` 해시로 기기에 한 번에 저장할 수 있으며, 해시는 브라우저 안에서 읽은 뒤 주소창에서 지워집니다(서버로 전송되지 않음).
+- `#setup=<base64url JSON>` 해시로 기기에 한 번에 저장할 수 있으며, 해시는 브라우저 안에서 읽은 뒤 주소창에서 지워집니다(서버로 전송되지 않음). `car`(문자열)를 넣으면 상단 브랜드 자리에 차량 이름이 표시됩니다.
 """
 
 
