@@ -2,7 +2,7 @@
 """차량 대시보드 — GitHub Pages(공개 저장소) 배포판 빌드.
 
 공개 저장소에는 개인정보를 절대 넣지 않는다.
-- 기본 화면: 위치 미설정 / 주차 기록 없음 / 목적지 설정 / 등록된 일정 없음
+- 기본 화면: 위치 미설정 / 주차 기록 없음 / 목적지 미설정 / 등록된 일정 없음
 - 개인 장소·주차·오늘 일정·메모는 공기계에서 `#setup=<base64url JSON>` 해시로 한 번에 저장하고
   해시는 history.replaceState 로 주소창에서 지운다(localStorage 에만 남음).
 
@@ -32,6 +32,34 @@ ICONS["X"] = '<path d="M6 6l12 12M18 6L6 18"/>'
 SHARED_JS = _base.SHARED_JS
 WEATHER_JS_RAW = _base.STANDALONE_WEATHER_JS
 
+# 전체화면: 상단 '전체화면' 버튼을 없애고, 로드 시 조용히 전체화면을 시도한 뒤
+# 브라우저가 막으면 첫 포인터 터치(pointerdown, once) 때 한 번 더 시도한다.
+_AUTO_FS_JS = """  /* fullscreen — 버튼 없이 항상 전체화면: 로드 때 조용히 시도, 막히면 첫 터치에 다시 시도 */
+  function isFullscreenOn() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+  function requestPageFullscreen() {
+    if (isFullscreenOn()) return;
+    var req = doc.requestFullscreen || doc.webkitRequestFullscreen;
+    if (!req) return;
+    try {
+      var fp = req.call(doc);
+      if (fp && fp.catch) fp.catch(function () {});
+    } catch (e) {}
+  }
+  requestPageFullscreen();
+  document.addEventListener('pointerdown', function onFirstPointerDown() {
+    document.removeEventListener('pointerdown', onFirstPointerDown, true);
+    if (!isFullscreenOn()) requestPageFullscreen();
+  }, true);
+
+"""
+_FS_PATTERN = re.compile(r"  /\* fullscreen \*/\n.*?\n  \}\n\n(?=  /\* clock \+ date \*/)", re.S)
+_SHARED_JS_PATCHED, _fs_n = _FS_PATTERN.subn(lambda _m: _AUTO_FS_JS, SHARED_JS, count=1)
+if _fs_n != 1:
+    raise SystemExit("fullscreen patch failed")
+SHARED_JS = _SHARED_JS_PATCHED
+
 
 def ic(name, extra=""):
     body = ICONS[name]
@@ -52,19 +80,19 @@ EXTRA_CSS = r"""
 .sched-list li { display: block; }
 .sched-list li::before { content: none; }
 .sched .sched-empty { color: var(--faint); font-weight: 500; font-size: .72em; }
-/* 네이버지도 타일: 단색 딥그린 배경 + 흰 글씨 (그라데이션 없음) */
+/* 네이버지도 타일: 흰 배경 + 네이버 초록 글씨 (야간·주간 공통, 그라데이션 없음) */
 @media (min-width: 680px) and (orientation: landscape) {
   /* 실제 보이는 높이(--app-h, JS가 설정)로 맞춰 숨은 툴바만큼 넘치지 않게 한다. */
   .dash { height: var(--app-h, 100dvh); }
 }
-.act.is-map { background: #028A3F; }
-.act.is-map .ic, .act.is-map .act-label { color: #FFFFFF; }
-.act.is-map .act-sub { color: rgba(255, 255, 255, 0.85); }
-.act.is-map:active { background: #027636; }
-html[data-theme="light"] .act.is-map { background: #039E49; }
-html[data-theme="light"] .act.is-map .ic, html[data-theme="light"] .act.is-map .act-label { color: #FFFFFF; }
-html[data-theme="light"] .act.is-map .act-sub { color: rgba(255, 255, 255, 0.88); }
-html[data-theme="light"] .act.is-map:active { background: #02853E; }
+.act.is-map { background: #FFFFFF; border: 1px solid #D8DDD9; }
+.act.is-map .ic, .act.is-map .act-label { color: #028A3F; }
+.act.is-map .act-sub { color: #4A554E; }
+.act.is-map:active { background: #EEF5F0; }
+html[data-theme="light"] .act.is-map { background: #FFFFFF; }
+html[data-theme="light"] .act.is-map .ic, html[data-theme="light"] .act.is-map .act-label { color: #028A3F; }
+html[data-theme="light"] .act.is-map .act-sub { color: #4A554E; }
+html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
 .park-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 2px; }
 .park-save {
   display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px;
@@ -75,8 +103,6 @@ html[data-theme="light"] .act.is-map:active { background: #02853E; }
 .park-save .ic { width: 16px; height: 16px; }
 .park-save:active { transform: scale(.98); }
 .park-save[disabled] { opacity: .55; }
-.act.is-empty .act-sub { color: var(--accent); }
-.ghost-label { white-space: nowrap; }
 
 .modal {
   position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center;
@@ -119,11 +145,6 @@ html[data-theme="light"] .act.is-map:active { background: #02853E; }
   color: #fff; font-size: 14px; font-weight: 700;
 }
 @media (max-width: 420px) { .pr-grid { grid-template-columns: 1fr; } }
-
-@media (max-width: 480px) {
-  .ghost-label { display: none; }
-  #editPlacesBtn { padding: 0 10px; }
-}
 
 @media (min-width: 680px) and (orientation: landscape) {
   .park-save { min-height: clamp(44px, 5.8vh, 52px); padding: 0 clamp(12px, 1.4vw, 18px); font-size: clamp(12px, 2.15vh, 19px); gap: clamp(5px, 0.7vw, 8px); }
@@ -238,7 +259,6 @@ PAGES_JS = r"""
   var SCHED_KEY = 'car_dash_schedule';
   var MAX_SCHED = 8;
   var DEFAULT_LABELS = { home: '집', work: '회사', extra: '목적지' };
-  var SLOT_TITLES = { home: '집', work: '회사', extra: '목적지 3' };
 
   function readJson(key, fallback) {
     try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; }
@@ -304,7 +324,7 @@ PAGES_JS = r"""
         tile.classList.remove('is-empty');
       } else {
         labelEl.textContent = DEFAULT_LABELS[id];
-        subEl.textContent = '목적지 설정';
+        subEl.textContent = '미설정';
         tile.setAttribute('href', '#');
         tile.classList.add('is-empty');
       }
@@ -313,102 +333,9 @@ PAGES_JS = r"""
   document.addEventListener('click', function (e) {
     var tile = e.target && e.target.closest ? e.target.closest('.act[data-place-id]') : null;
     if (!tile) return;
-    if (!findPlace(tile.getAttribute('data-place-id'))) {
-      e.preventDefault();
-      openPlacesModal(tile.getAttribute('data-place-id'));
-    }
+    if (!findPlace(tile.getAttribute('data-place-id'))) e.preventDefault();
   });
-
-  var placesModal = document.getElementById('placesModal');
-  var placeRows = document.getElementById('placeRows');
-  function buildPlaceRows() {
-    if (!placeRows) return;
-    placeRows.innerHTML = '';
-    var ids = ['home', 'work', 'extra'];
-    for (var i = 0; i < ids.length; i++) {
-      var id = ids[i];
-      var p = findPlace(id) || {};
-      var row = document.createElement('div');
-      row.className = 'place-row';
-      row.setAttribute('data-id', id);
-      row.innerHTML =
-        '<div class="pr-head"><span class="pr-title">' + SLOT_TITLES[id] + '</span>' +
-        '<button type="button" class="pr-clear" data-clear="' + id + '">비우기</button></div>' +
-        '<div class="pr-grid">' +
-        '<label class="pr-field">표시 이름<input data-f="label" type="text" maxlength="16" placeholder="' + DEFAULT_LABELS[id] + '"></label>' +
-        '<label class="pr-field">장소 이름<input data-f="sub" type="text" maxlength="40" placeholder="장소 이름"></label>' +
-        '<label class="pr-field wide">지도 검색어<input data-f="dname" type="text" maxlength="60" placeholder="비우면 장소 이름 사용"></label>' +
-        '<label class="pr-field">위도<input data-f="lat" type="text" maxlength="14" inputmode="decimal" placeholder="37.000000"></label>' +
-        '<label class="pr-field">경도<input data-f="lng" type="text" maxlength="14" inputmode="decimal" placeholder="127.000000"></label>' +
-        '</div>';
-      row.querySelector('[data-f="label"]').value = p.label || '';
-      row.querySelector('[data-f="sub"]').value = p.sub || '';
-      row.querySelector('[data-f="dname"]').value = p.dname || '';
-      row.querySelector('[data-f="lat"]').value = (p.lat !== undefined && p.lat !== null) ? p.lat : '';
-      row.querySelector('[data-f="lng"]').value = (p.lng !== undefined && p.lng !== null) ? p.lng : '';
-      placeRows.appendChild(row);
-    }
-  }
-  function openPlacesModal(focusId) {
-    if (!placesModal) return;
-    buildPlaceRows();
-    placesModal.hidden = false;
-    if (focusId && placeRows) {
-      var row = placeRows.querySelector('.place-row[data-id="' + focusId + '"]');
-      var input = row ? row.querySelector('input') : null;
-      setTimeout(function () { if (input) { try { input.focus(); } catch (e) {} } }, 30);
-    }
-  }
   function closeModal(el) { if (el) el.hidden = true; }
-
-  if (placesModal) {
-    placesModal.addEventListener('click', function (e) {
-      if (e.target === placesModal) { closeModal(placesModal); return; }
-      var x = e.target.closest ? e.target.closest('[data-close]') : null;
-      if (x) { closeModal(document.getElementById(x.getAttribute('data-close'))); return; }
-      var c = e.target.closest ? e.target.closest('[data-clear]') : null;
-      if (c) {
-        var row = c.closest('.place-row');
-        var inputs = row.querySelectorAll('input');
-        for (var i = 0; i < inputs.length; i++) inputs[i].value = '';
-      }
-    });
-    var saveBtn = document.getElementById('placesSave');
-    if (saveBtn) saveBtn.addEventListener('click', function () {
-      var rows = placeRows.querySelectorAll('.place-row');
-      var out = [];
-      for (var i = 0; i < rows.length; i++) {
-        var row = rows[i];
-        var id = row.getAttribute('data-id');
-        var label = row.querySelector('[data-f="label"]').value.trim();
-        var sub = row.querySelector('[data-f="sub"]').value.trim();
-        var dname = row.querySelector('[data-f="dname"]').value.trim();
-        var latS = row.querySelector('[data-f="lat"]').value.trim();
-        var lngS = row.querySelector('[data-f="lng"]').value.trim();
-        if (!latS && !lngS && !sub && !label && !dname) continue;
-        var lat = num(latS), lng = num(lngS);
-        if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
-          toast(SLOT_TITLES[id] + '의 위도·경도를 숫자로 입력해 주세요.');
-          var f = row.querySelector('[data-f="lat"]');
-          if (f) { try { f.focus(); } catch (err) {} }
-          return;
-        }
-        out.push({
-          id: id,
-          label: label || DEFAULT_LABELS[id],
-          sub: sub || label || DEFAULT_LABELS[id],
-          dname: dname || sub || label || DEFAULT_LABELS[id],
-          lat: lat, lng: lng
-        });
-      }
-      if (out.length) writeJson(PLACES_KEY, out); else removeKey(PLACES_KEY);
-      closeModal(placesModal);
-      renderPlaces();
-      toast(out.length ? '목적지를 저장했습니다.' : '목적지를 비웠습니다.');
-    });
-  }
-  var editBtn = document.getElementById('editPlacesBtn');
-  if (editBtn) editBtn.addEventListener('click', function () { openPlacesModal(); });
 
   /* ---------------- 오늘 일정 ---------------- */
   var schedBlock = document.getElementById('schedBlock');
@@ -697,8 +624,6 @@ def build_html() -> str:
         <button type="button" class="seg-btn" data-theme-mode="dark" data-theme-set="dark" aria-pressed="false">야간</button>
         <button type="button" class="seg-btn" data-theme-mode="light" data-theme-set="light" aria-pressed="false">주간</button>
       </div>
-      <button type="button" class="ghost-btn" id="editPlacesBtn" aria-label="목적지 설정">{ic('PIN')}<span class="ghost-label">목적지</span></button>
-      <button type="button" class="ghost-btn" id="fsBtn" aria-label="전체화면">{ic('FULLSCREEN')}<span id="fsLabel">전체화면</span></button>
     </div>
   </header>
 
@@ -735,36 +660,21 @@ def build_html() -> str:
   <nav class="actions" aria-label="원터치 실행">
     <a class="act is-empty" data-place-id="home" href="#">
       {ic('HOME')}
-      <span class="act-txt"><span class="act-label" data-label>집</span><span class="act-sub" data-sub>목적지 설정</span></span>
+      <span class="act-txt"><span class="act-label" data-label>집</span><span class="act-sub" data-sub>미설정</span></span>
     </a>
     <a class="act is-empty" data-place-id="work" href="#">
       {ic('BUILDING')}
-      <span class="act-txt"><span class="act-label" data-label>회사</span><span class="act-sub" data-sub>목적지 설정</span></span>
+      <span class="act-txt"><span class="act-label" data-label>회사</span><span class="act-sub" data-sub>미설정</span></span>
     </a>
     <a class="act is-empty" data-place-id="extra" href="#">
       {ic('FOOD')}
-      <span class="act-txt"><span class="act-label" data-label>목적지</span><span class="act-sub" data-sub>목적지 설정</span></span>
+      <span class="act-txt"><span class="act-label" data-label>목적지</span><span class="act-sub" data-sub>미설정</span></span>
     </a>
     <a class="act is-map" href="intent://map#Intent;scheme=nmap;package=com.nhn.android.nmap;end">
       {ic('NAV')}
       <span class="act-txt"><span class="act-label">네이버지도</span><span class="act-sub">지도 앱 열기</span></span>
     </a>
   </nav>
-</div>
-
-<div class="modal" id="placesModal" hidden>
-  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="placesTitle">
-    <div class="modal-head">
-      <h2 id="placesTitle">목적지 설정</h2>
-      <button type="button" class="modal-x" data-close="placesModal" aria-label="닫기">{ic('X')}닫기</button>
-    </div>
-    <p class="modal-hint">이 기기의 저장 공간(localStorage)에만 저장됩니다. 위도·경도를 비워 두면 목적지 미설정으로 표시됩니다.</p>
-    <div id="placeRows"></div>
-    <div class="modal-foot">
-      <button type="button" class="btn-ghost" data-close="placesModal">취소</button>
-      <button type="button" class="btn-primary" id="placesSave">저장</button>
-    </div>
-  </div>
 </div>
 
 <div class="modal" id="schedModal" hidden>
@@ -799,7 +709,7 @@ MANIFEST = {
     "lang": "ko",
     "start_url": "./",
     "scope": "./",
-    "display": "standalone",
+    "display": "fullscreen",
     "orientation": "landscape",
     "theme_color": "#0E1013",
     "background_color": "#0E1013",
@@ -823,7 +733,7 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" widt
 """
 
 SW_JS = r"""/* 차량 대시보드 서비스 워커 — 네트워크 우선, 오프라인일 때만 캐시 */
-const CACHE = 'car-dashboard-v2';
+const CACHE = 'car-dashboard-v3';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -871,7 +781,7 @@ README = """# 차량 대시보드 (GitHub Pages)
 차량에 거치한 기기에서 여는 시계·날씨·길안내 대시보드입니다.
 
 - 주소: https://kimtaehyun0422-cell.github.io/car-dashborad/
-- 공개 파일에는 개인 위치·일정 정보가 들어 있지 않습니다. 모든 기본값은 `위치 미설정`, `주차 기록 없음`, `목적지 설정`, `등록된 일정 없음`입니다.
+- 공개 파일에는 개인 위치·일정 정보가 들어 있지 않습니다. 모든 기본값은 `위치 미설정`, `주차 기록 없음`, `목적지 미설정`, `등록된 일정 없음`입니다.
 - 개인 장소·마지막 주차·오늘 일정은 기기에서만 `localStorage`에 저장됩니다.
 - `#setup=<base64url JSON>` 해시로 기기에 한 번에 저장할 수 있으며, 해시는 브라우저 안에서 읽은 뒤 주소창에서 지워집니다(서버로 전송되지 않음).
 """
