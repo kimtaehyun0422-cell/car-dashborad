@@ -24,7 +24,7 @@
   --text: #F2F4F7;
   --quiet: #8B95A5;
   --faint: #808A9A;
-  --accent: #3B82F6;
+  --accent: #03C75A;
   --red: #E05252;
   --red-tx: #F07575;
   --r: 20px;
@@ -40,7 +40,7 @@ html[data-theme="light"] {
   --text: #16181D;
   --quiet: #5B6470;
   --faint: #66707C;
-  --accent: #2563EB;
+  --accent: #029E47;
   --red: #C43636;
   --red-tx: #C43636;
   color-scheme: light;
@@ -282,7 +282,7 @@ ul { list-style: none; }
 }
 
 /* ---------- short landscape phone (e.g. 800x360 CSS px) ---------- */
-@media (min-width: 680px) and (orientation: landscape) and (max-height: 430px) {
+@media (min-width: 680px) and (orientation: landscape) and (max-height: 500px) {
   .dash { padding: 6px 12px; gap: 6px; }
   .topbar { min-height: 34px; }
   .brand { font-size: 11.5px; }
@@ -339,6 +339,15 @@ ul { list-style: none; }
 .sched-btn .sched li { display: block; }
 .sched-btn .sched li::before { content: none; }
 .sched .sched-empty { color: var(--faint); font-weight: 500; font-size: .72em; }
+/* 네이버지도 타일: 단색 딥그린 배경 + 흰 글씨 (그라데이션 없음) */
+.act.is-map { background: #028A3F; }
+.act.is-map .ic, .act.is-map .act-label { color: #FFFFFF; }
+.act.is-map .act-sub { color: rgba(255, 255, 255, 0.85); }
+.act.is-map:active { background: #027636; }
+html[data-theme="light"] .act.is-map { background: #039E49; }
+html[data-theme="light"] .act.is-map .ic, html[data-theme="light"] .act.is-map .act-label { color: #FFFFFF; }
+html[data-theme="light"] .act.is-map .act-sub { color: rgba(255, 255, 255, 0.88); }
+html[data-theme="light"] .act.is-map:active { background: #02853E; }
 .park-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 2px; }
 .park-save {
   display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px;
@@ -407,7 +416,7 @@ ul { list-style: none; }
   .pr-field input { min-height: clamp(36px, 6vh, 44px); }
 }
 
-@media (min-width: 680px) and (orientation: landscape) and (max-height: 430px) {
+@media (min-width: 680px) and (orientation: landscape) and (max-height: 500px) {
   .park-actions { gap: 4px 8px; }
   .park-save { min-height: 30px; padding: 0 9px; font-size: 11px; gap: 4px; border-radius: 9px; }
   .park-save .ic { width: 12px; height: 12px; }

@@ -22,6 +22,11 @@ _base = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_base)
 
 CSS = _base.CSS
+# 강조색을 네이버 초록 계열로 바꾸고(야간 #03C75A, 주간 #029E47),
+# 차량 공기계(높이 약 432px)에서도 컴팩트 가로 레이아웃이 적용되게 한다.
+CSS = CSS.replace("--accent: #3B82F6;", "--accent: #03C75A;")
+CSS = CSS.replace("--accent: #2563EB;", "--accent: #029E47;")
+CSS = CSS.replace("max-height: 430px", "max-height: 500px")
 ICONS = dict(_base.ICONS)
 ICONS["X"] = '<path d="M6 6l12 12M18 6L6 18"/>'
 SHARED_JS = _base.SHARED_JS
@@ -40,6 +45,15 @@ EXTRA_CSS = r"""
 .sched-btn .sched li { display: block; }
 .sched-btn .sched li::before { content: none; }
 .sched .sched-empty { color: var(--faint); font-weight: 500; font-size: .72em; }
+/* 네이버지도 타일: 단색 딥그린 배경 + 흰 글씨 (그라데이션 없음) */
+.act.is-map { background: #028A3F; }
+.act.is-map .ic, .act.is-map .act-label { color: #FFFFFF; }
+.act.is-map .act-sub { color: rgba(255, 255, 255, 0.85); }
+.act.is-map:active { background: #027636; }
+html[data-theme="light"] .act.is-map { background: #039E49; }
+html[data-theme="light"] .act.is-map .ic, html[data-theme="light"] .act.is-map .act-label { color: #FFFFFF; }
+html[data-theme="light"] .act.is-map .act-sub { color: rgba(255, 255, 255, 0.88); }
+html[data-theme="light"] .act.is-map:active { background: #02853E; }
 .park-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 2px; }
 .park-save {
   display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px;
@@ -108,7 +122,7 @@ EXTRA_CSS = r"""
   .pr-field input { min-height: clamp(36px, 6vh, 44px); }
 }
 
-@media (min-width: 680px) and (orientation: landscape) and (max-height: 430px) {
+@media (min-width: 680px) and (orientation: landscape) and (max-height: 500px) {
   .park-actions { gap: 4px 8px; }
   .park-save { min-height: 30px; padding: 0 9px; font-size: 11px; gap: 4px; border-radius: 9px; }
   .park-save .ic { width: 12px; height: 12px; }
