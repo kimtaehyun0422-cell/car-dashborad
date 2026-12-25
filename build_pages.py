@@ -1,0 +1,813 @@
+# -*- coding: utf-8 -*-
+"""차량 대시보드 — GitHub Pages(공개 저장소) 배포판 빌드.
+
+공개 저장소에는 개인정보를 절대 넣지 않는다.
+- 기본 화면: 위치 미설정 / 주차 기록 없음 / 목적지 설정 / 메모 없음
+- 개인 장소·주차·메모는 공기계에서 `#setup=<base64url JSON>` 해시로 한 번에 저장하고
+  해시는 history.replaceState 로 주소창에서 지운다(localStorage 에만 남음).
+
+기본 CSS·아이콘·공통 스크립트(테마/시계)는 work/car-dashboard/build.py 의 것을 그대로 쓴다.
+"""
+import importlib.util
+import json
+import pathlib
+import re
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+BASE = ROOT / "work" / "car-dashboard" / "build.py"
+
+_spec = importlib.util.spec_from_file_location("car_dash_base", BASE)
+_base = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_base)
+
+CSS = _base.CSS
+ICONS = dict(_base.ICONS)
+ICONS["X"] = '<path d="M6 6l12 12M18 6L6 18"/>'
+SHARED_JS = _base.SHARED_JS
+WEATHER_JS_RAW = _base.STANDALONE_WEATHER_JS
+
+
+def ic(name, extra=""):
+    body = ICONS[name]
+    cls = "ic" + ((" " + extra) if extra else "")
+    return f'<svg class="{cls}" viewBox="0 0 24 24" aria-hidden="true">{body}</svg>'
+
+
+EXTRA_CSS = r"""
+/* ---------- pages: memo / parking save / modal ---------- */
+.memo {
+  display: block; width: 100%; text-align: left; margin-top: 8px; padding: 0;
+  font-size: clamp(18px, 4.4vh, 34px); font-weight: 600; letter-spacing: -0.01em; line-height: 1.3;
+  transition: color .15s ease-out;
+}
+.memo-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.memo.is-empty .memo-text { color: var(--faint); font-weight: 500; font-size: .72em; }
+.park-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 2px; }
+.park-save {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px;
+  border-radius: var(--r-s); background: var(--surface-2); border: 1px solid var(--line-2);
+  font-size: 13.5px; font-weight: 600; color: var(--text);
+  transition: transform .12s ease-out, opacity .15s ease-out;
+}
+.park-save .ic { width: 16px; height: 16px; }
+.park-save:active { transform: scale(.98); }
+.park-save[disabled] { opacity: .55; }
+.act.is-empty .act-sub { color: var(--accent); }
+.ghost-label { white-space: nowrap; }
+
+.modal {
+  position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: rgba(0, 0, 0, .58);
+}
+.modal-card {
+  width: min(680px, 100%); max-height: 92vh; max-height: 92dvh; overflow-y: auto;
+  background: var(--surface); color: var(--text); border: 1px solid var(--line-2);
+  border-radius: 18px; padding: 18px 20px; box-shadow: 0 18px 60px rgba(0, 0, 0, .45);
+}
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.modal-head h2 { font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+.modal-x {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 38px; padding: 0 10px;
+  border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line);
+  font-size: 13px; font-weight: 600; color: var(--text);
+}
+.modal-x .ic { width: 15px; height: 15px; }
+.modal-hint { margin-top: 6px; font-size: 12.5px; color: var(--quiet); line-height: 1.4; }
+.place-row { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.pr-head { display: flex; align-items: center; justify-content: space-between; }
+.pr-title { font-size: 15px; font-weight: 700; }
+.pr-clear { min-height: 34px; padding: 0 8px; font-size: 12.5px; font-weight: 600; color: var(--quiet); }
+.pr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; margin-top: 6px; }
+.pr-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; font-weight: 600; color: var(--quiet); }
+.pr-field.wide { grid-column: 1 / -1; }
+.pr-field input, .memo-input {
+  width: 100%; min-height: 42px; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid var(--line-2); background: var(--bg); color: var(--text);
+  font: inherit; font-size: 14px; font-weight: 500;
+}
+.memo-input { min-height: 110px; resize: vertical; line-height: 1.4; }
+.modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.btn-ghost {
+  min-height: 44px; padding: 0 16px; border-radius: 10px; background: var(--surface-2);
+  border: 1px solid var(--line); font-size: 14px; font-weight: 600; color: var(--text);
+}
+.btn-primary {
+  min-height: 44px; padding: 0 18px; border-radius: 10px; background: var(--accent);
+  color: #fff; font-size: 14px; font-weight: 700;
+}
+@media (max-width: 420px) { .pr-grid { grid-template-columns: 1fr; } }
+
+@media (max-width: 480px) {
+  .ghost-label { display: none; }
+  #editPlacesBtn { padding: 0 10px; }
+}
+
+@media (min-width: 680px) and (orientation: landscape) {
+  .memo { margin-top: clamp(4px, 1.4vh, 12px); font-size: clamp(17px, 4vh, 38px); }
+  .park-save { min-height: clamp(44px, 5.8vh, 52px); padding: 0 clamp(12px, 1.4vw, 18px); font-size: clamp(12px, 2.15vh, 19px); gap: clamp(5px, 0.7vw, 8px); }
+  .park-save .ic { width: clamp(14px, 2.2vh, 20px); height: clamp(14px, 2.2vh, 20px); }
+  .modal-card { padding: clamp(14px, 2.6vh, 24px) clamp(16px, 2vw, 28px); }
+  .place-row { margin-top: clamp(8px, 1.6vh, 14px); padding-top: clamp(6px, 1.4vh, 12px); }
+  .pr-field input { min-height: clamp(36px, 6vh, 44px); }
+}
+
+@media (min-width: 680px) and (orientation: landscape) and (max-height: 430px) {
+  .memo { margin-top: 2px; font-size: 14px; }
+  .park-actions { gap: 4px 8px; }
+  .park-save { min-height: 30px; padding: 0 9px; font-size: 11px; gap: 4px; border-radius: 9px; }
+  .park-save .ic { width: 12px; height: 12px; }
+  .modal { padding: 8px; }
+  .modal-card { border-radius: 14px; }
+  .pr-field input, .memo-input { min-height: 34px; padding: 5px 8px; font-size: 13px; }
+  .btn-ghost, .btn-primary { min-height: 36px; padding: 0 12px; font-size: 13px; }
+  .modal-foot { margin-top: 8px; }
+}
+"""
+
+SETUP_JS = r"""
+(function () {
+  'use strict';
+  /* #setup=<base64url JSON> — 해시는 서버로 보내지 않고 브라우저 안에서만 읽는다. */
+  var h = location.hash || '';
+  var m = h.match(/(?:^#|&)setup=([^&]+)/);
+  if (!m) return;
+  function decodeB64Url(s) {
+    var raw = String(s).replace(/-/g, '+').replace(/_/g, '/');
+    while (raw.length % 4) raw += '=';
+    var bin = atob(raw);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    if (window.TextDecoder) return new TextDecoder('utf-8').decode(bytes);
+    return decodeURIComponent(escape(bin));
+  }
+  try {
+    var data = JSON.parse(decodeB64Url(m[1]));
+    if (data && Array.isArray(data.places)) {
+      var places = [];
+      for (var j = 0; j < data.places.length; j++) {
+        var p = data.places[j] || {};
+        var id = String(p.id || '');
+        if (id !== 'home' && id !== 'work' && id !== 'extra') continue;
+        var lat = Number(p.lat), lng = Number(p.lng);
+        if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
+        places.push({
+          id: id,
+          label: String(p.label || '').slice(0, 16),
+          sub: String(p.sub || '').slice(0, 40),
+          dname: String(p.dname || p.sub || p.label || '').slice(0, 60),
+          lat: lat,
+          lng: lng
+        });
+      }
+      if (places.length) localStorage.setItem('car_dash_places', JSON.stringify(places));
+    }
+    if (data && data.parking && !Array.isArray(data.parking)) {
+      var pkLat = Number(data.parking.lat), pkLng = Number(data.parking.lng);
+      if (isFinite(pkLat) && isFinite(pkLng) && Math.abs(pkLat) <= 90 && Math.abs(pkLng) <= 180) {
+        localStorage.setItem('car_dash_parking', JSON.stringify({
+          place: String(data.parking.place || '').slice(0, 60),
+          saved_at: String(data.parking.saved_at || '').slice(0, 24),
+          lat: pkLat,
+          lng: pkLng
+        }));
+      }
+    }
+    if (data && typeof data.notes === 'string') {
+      var notes = data.notes.replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (notes) localStorage.setItem('car_dash_notes', notes);
+    }
+    window.__carDashSetupApplied = true;
+  } catch (e) {}
+  try {
+    history.replaceState(null, '', location.pathname + location.search);
+  } catch (e2) {
+    try { location.hash = ''; } catch (e3) {}
+  }
+})();
+"""
+
+PAGES_JS = r"""
+(function () {
+  'use strict';
+  var PLACES_KEY = 'car_dash_places';
+  var PARK_KEY = 'car_dash_parking';
+  var NOTES_KEY = 'car_dash_notes';
+  var DEFAULT_LABELS = { home: '집', work: '회사', extra: '목적지' };
+  var SLOT_TITLES = { home: '집', work: '회사', extra: '목적지 3' };
+
+  function readJson(key, fallback) {
+    try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; }
+    catch (e) { return fallback; }
+  }
+  function writeJson(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); return true; }
+    catch (e) { return false; }
+  }
+  function removeKey(key) { try { localStorage.removeItem(key); } catch (e) {} }
+  function toast(msg) { if (window.__carDashShowToast) window.__carDashShowToast(msg); }
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function fmtDateTime(d) {
+    d = d || new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) +
+      ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+  function num(v) { var n = Number(v); return isFinite(n) ? n : null; }
+
+  /* ---------------- places (집·회사·목적지) ---------------- */
+  function loadPlaces() {
+    var arr = readJson(PLACES_KEY, []);
+    if (!Array.isArray(arr)) return [];
+    var out = [];
+    for (var i = 0; i < arr.length; i++) {
+      var p = arr[i] || {};
+      var id = String(p.id || '');
+      if (!DEFAULT_LABELS[id]) continue;
+      var lat = num(p.lat), lng = num(p.lng);
+      if (lat === null || lng === null) continue;
+      out.push({
+        id: id,
+        label: String(p.label || '').slice(0, 16),
+        sub: String(p.sub || '').slice(0, 40),
+        dname: String(p.dname || '').slice(0, 60),
+        lat: lat, lng: lng
+      });
+    }
+    return out;
+  }
+  function findPlace(id) {
+    var arr = loadPlaces();
+    for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return arr[i];
+    return null;
+  }
+  function nmapUrl(p) {
+    var dname = p.dname || p.sub || p.label || '목적지';
+    return 'nmap://navigation?dlat=' + p.lat + '&dlng=' + p.lng +
+      '&dname=' + encodeURIComponent(dname) + '&appname=car_dash';
+  }
+  function renderPlaces() {
+    var tiles = document.querySelectorAll('.act[data-place-id]');
+    for (var i = 0; i < tiles.length; i++) {
+      var tile = tiles[i];
+      var id = tile.getAttribute('data-place-id');
+      var p = findPlace(id);
+      var labelEl = tile.querySelector('[data-label]');
+      var subEl = tile.querySelector('[data-sub]');
+      if (p) {
+        labelEl.textContent = p.label || DEFAULT_LABELS[id];
+        subEl.textContent = p.sub || '바로 길안내';
+        tile.setAttribute('href', nmapUrl(p));
+        tile.classList.remove('is-empty');
+      } else {
+        labelEl.textContent = DEFAULT_LABELS[id];
+        subEl.textContent = '목적지 설정';
+        tile.setAttribute('href', '#');
+        tile.classList.add('is-empty');
+      }
+    }
+  }
+  document.addEventListener('click', function (e) {
+    var tile = e.target && e.target.closest ? e.target.closest('.act[data-place-id]') : null;
+    if (!tile) return;
+    if (!findPlace(tile.getAttribute('data-place-id'))) {
+      e.preventDefault();
+      openPlacesModal(tile.getAttribute('data-place-id'));
+    }
+  });
+
+  var placesModal = document.getElementById('placesModal');
+  var placeRows = document.getElementById('placeRows');
+  function buildPlaceRows() {
+    if (!placeRows) return;
+    placeRows.innerHTML = '';
+    var ids = ['home', 'work', 'extra'];
+    for (var i = 0; i < ids.length; i++) {
+      var id = ids[i];
+      var p = findPlace(id) || {};
+      var row = document.createElement('div');
+      row.className = 'place-row';
+      row.setAttribute('data-id', id);
+      row.innerHTML =
+        '<div class="pr-head"><span class="pr-title">' + SLOT_TITLES[id] + '</span>' +
+        '<button type="button" class="pr-clear" data-clear="' + id + '">비우기</button></div>' +
+        '<div class="pr-grid">' +
+        '<label class="pr-field">표시 이름<input data-f="label" type="text" maxlength="16" placeholder="' + DEFAULT_LABELS[id] + '"></label>' +
+        '<label class="pr-field">장소 이름<input data-f="sub" type="text" maxlength="40" placeholder="장소 이름"></label>' +
+        '<label class="pr-field wide">지도 검색어<input data-f="dname" type="text" maxlength="60" placeholder="비우면 장소 이름 사용"></label>' +
+        '<label class="pr-field">위도<input data-f="lat" type="text" maxlength="14" inputmode="decimal" placeholder="37.000000"></label>' +
+        '<label class="pr-field">경도<input data-f="lng" type="text" maxlength="14" inputmode="decimal" placeholder="127.000000"></label>' +
+        '</div>';
+      row.querySelector('[data-f="label"]').value = p.label || '';
+      row.querySelector('[data-f="sub"]').value = p.sub || '';
+      row.querySelector('[data-f="dname"]').value = p.dname || '';
+      row.querySelector('[data-f="lat"]').value = (p.lat !== undefined && p.lat !== null) ? p.lat : '';
+      row.querySelector('[data-f="lng"]').value = (p.lng !== undefined && p.lng !== null) ? p.lng : '';
+      placeRows.appendChild(row);
+    }
+  }
+  function openPlacesModal(focusId) {
+    if (!placesModal) return;
+    buildPlaceRows();
+    placesModal.hidden = false;
+    if (focusId && placeRows) {
+      var row = placeRows.querySelector('.place-row[data-id="' + focusId + '"]');
+      var input = row ? row.querySelector('input') : null;
+      setTimeout(function () { if (input) { try { input.focus(); } catch (e) {} } }, 30);
+    }
+  }
+  function closeModal(el) { if (el) el.hidden = true; }
+
+  if (placesModal) {
+    placesModal.addEventListener('click', function (e) {
+      if (e.target === placesModal) { closeModal(placesModal); return; }
+      var x = e.target.closest ? e.target.closest('[data-close]') : null;
+      if (x) { closeModal(document.getElementById(x.getAttribute('data-close'))); return; }
+      var c = e.target.closest ? e.target.closest('[data-clear]') : null;
+      if (c) {
+        var row = c.closest('.place-row');
+        var inputs = row.querySelectorAll('input');
+        for (var i = 0; i < inputs.length; i++) inputs[i].value = '';
+      }
+    });
+    var saveBtn = document.getElementById('placesSave');
+    if (saveBtn) saveBtn.addEventListener('click', function () {
+      var rows = placeRows.querySelectorAll('.place-row');
+      var out = [];
+      for (var i = 0; i < rows.length; i++) {
+        var row = rows[i];
+        var id = row.getAttribute('data-id');
+        var label = row.querySelector('[data-f="label"]').value.trim();
+        var sub = row.querySelector('[data-f="sub"]').value.trim();
+        var dname = row.querySelector('[data-f="dname"]').value.trim();
+        var latS = row.querySelector('[data-f="lat"]').value.trim();
+        var lngS = row.querySelector('[data-f="lng"]').value.trim();
+        if (!latS && !lngS && !sub && !label && !dname) continue;
+        var lat = num(latS), lng = num(lngS);
+        if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+          toast(SLOT_TITLES[id] + '의 위도·경도를 숫자로 입력해 주세요.');
+          var f = row.querySelector('[data-f="lat"]');
+          if (f) { try { f.focus(); } catch (err) {} }
+          return;
+        }
+        out.push({
+          id: id,
+          label: label || DEFAULT_LABELS[id],
+          sub: sub || label || DEFAULT_LABELS[id],
+          dname: dname || sub || label || DEFAULT_LABELS[id],
+          lat: lat, lng: lng
+        });
+      }
+      if (out.length) writeJson(PLACES_KEY, out); else removeKey(PLACES_KEY);
+      closeModal(placesModal);
+      renderPlaces();
+      toast(out.length ? '목적지를 저장했습니다.' : '목적지를 비웠습니다.');
+    });
+  }
+  var editBtn = document.getElementById('editPlacesBtn');
+  if (editBtn) editBtn.addEventListener('click', function () { openPlacesModal(); });
+
+  /* ---------------- 오늘의 메모 ---------------- */
+  var memoBtn = document.getElementById('memoBtn');
+  var memoText = document.getElementById('memoText');
+  var memoModal = document.getElementById('memoModal');
+  var memoInput = document.getElementById('memoInput');
+  function renderMemo() {
+    var v = '';
+    try { v = localStorage.getItem(NOTES_KEY) || ''; } catch (e) {}
+    if (memoText) memoText.textContent = v ? v : '메모 없음 · 눌러서 추가';
+    if (memoBtn) memoBtn.classList.toggle('is-empty', !v);
+  }
+  if (memoBtn && memoModal && memoInput) {
+    memoBtn.addEventListener('click', function () {
+      try { memoInput.value = localStorage.getItem(NOTES_KEY) || ''; } catch (e) { memoInput.value = ''; }
+      memoModal.hidden = false;
+      setTimeout(function () { try { memoInput.focus(); } catch (e) {} }, 30);
+    });
+    memoModal.addEventListener('click', function (e) {
+      if (e.target === memoModal) { closeModal(memoModal); return; }
+      var x = e.target.closest ? e.target.closest('[data-close]') : null;
+      if (x) closeModal(document.getElementById(x.getAttribute('data-close')));
+    });
+    var memoSave = document.getElementById('memoSave');
+    if (memoSave) memoSave.addEventListener('click', function () {
+      var v = memoInput.value.replace(/\s+/g, ' ').trim().slice(0, 120);
+      try { if (v) localStorage.setItem(NOTES_KEY, v); else localStorage.removeItem(NOTES_KEY); } catch (e) {}
+      closeModal(memoModal);
+      renderMemo();
+      toast(v ? '메모를 저장했습니다.' : '메모를 지웠습니다.');
+    });
+  }
+
+  /* ---------------- 마지막 주차 + 여기 주차 저장 ---------------- */
+  var parkPlace = document.getElementById('parkPlace');
+  var parkMeta = document.getElementById('parkMeta');
+  var parkMap = document.getElementById('parkMap');
+  var parkSave = document.getElementById('parkSave');
+  var parkSaveLabel = document.getElementById('parkSaveLabel');
+
+  function loadPark() {
+    var p = readJson(PARK_KEY, null);
+    if (!p || typeof p !== 'object') return null;
+    var lat = num(p.lat), lng = num(p.lng);
+    if (lat === null || lng === null) return null;
+    return { place: String(p.place || ''), saved_at: String(p.saved_at || ''), lat: lat, lng: lng };
+  }
+  function renderParking() {
+    var p = loadPark();
+    if (p) {
+      if (parkPlace) parkPlace.textContent = p.place || '저장된 위치';
+      if (parkMeta) parkMeta.textContent = (p.saved_at ? p.saved_at + ' · ' : '') + p.lat + ', ' + p.lng;
+      if (parkMap) {
+        parkMap.href = 'https://map.naver.com/p/search/' + encodeURIComponent(p.lat + ',' + p.lng);
+        parkMap.hidden = false;
+      }
+      if (parkSaveLabel) parkSaveLabel.textContent = '주차 위치 다시 저장';
+    } else {
+      if (parkPlace) parkPlace.textContent = '주차 기록 없음';
+      if (parkMeta) parkMeta.textContent = '여기 주차 저장을 눌러 현재 위치를 남겨 주세요';
+      if (parkMap) parkMap.hidden = true;
+      if (parkSaveLabel) parkSaveLabel.textContent = '여기 주차 저장';
+    }
+  }
+  function setParkBusy(on) {
+    if (!parkSave) return;
+    parkSave.disabled = !!on;
+    if (parkSaveLabel) parkSaveLabel.textContent = on ? '위치 확인 중…' : (loadPark() ? '주차 위치 다시 저장' : '여기 주차 저장');
+  }
+  if (parkSave) parkSave.addEventListener('click', function () {
+    if (!navigator.geolocation) { toast('이 브라우저는 위치를 지원하지 않습니다.'); return; }
+    setParkBusy(true);
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      var lat = Math.round(pos.coords.latitude * 100000) / 100000;
+      var lng = Math.round(pos.coords.longitude * 100000) / 100000;
+      var geo = window.__carDashGeo;
+      var nameP = (geo && geo.reverseName) ? geo.reverseName(lat, lng, 3500) : Promise.resolve('');
+      nameP.then(function (name) {
+        var rec = { place: name || '현재 위치', saved_at: fmtDateTime(new Date()), lat: lat, lng: lng };
+        writeJson(PARK_KEY, rec);
+        setParkBusy(false);
+        renderParking();
+        toast('주차 위치를 저장했습니다 · ' + rec.place);
+      });
+    }, function (err) {
+      setParkBusy(false);
+      var denied = !!(err && err.code === 1);
+      toast(denied ? '위치 권한이 없어 주차 위치를 저장하지 못했습니다.' : '현재 위치를 확인하지 못했습니다. 다시 시도해 주세요.');
+    }, { enableHighAccuracy: true, timeout: 9000, maximumAge: 0 });
+  });
+
+  renderPlaces();
+  renderMemo();
+  renderParking();
+
+  /* ---------------- service worker (설치·오프라인) ---------------- */
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    window.addEventListener('load', function () {
+      try { navigator.serviceWorker.register('./sw.js').catch(function () {}); } catch (e) {}
+    });
+  }
+})();
+"""
+
+
+def _replace_once(text: str, old: str, new: str, label: str) -> str:
+    if old not in text:
+        raise SystemExit(f"patch target not found: {label}")
+    return text.replace(old, new, 1)
+
+
+def build_weather_js() -> str:
+    js = WEATHER_JS_RAW
+
+    snap_block = (
+        "  var SNAP = {\n"
+        "    temp: null, feels: null, max: null, min: null,\n"
+        "    wind: '—',\n"
+        "    pm25: null,\n"
+        "    note: '위치 미설정 · 현재 위치 갱신을 눌러 주세요',\n"
+        "    basis: '위치 미설정'\n"
+        "  };"
+    )
+    js, n = re.subn(r"  var SNAP = \{.*?\n  \};", snap_block, js, count=1, flags=re.S)
+    if n != 1:
+        raise SystemExit("SNAP block patch failed")
+
+    snap_fn = (
+        "  function applySnapshot(noteText) {\n"
+        "    if (window.__carDashSetSun) window.__carDashSetSun(null, null);\n"
+        "    el.temp.textContent = '—';\n"
+        "    el.feels.textContent = '위치 미설정';\n"
+        "    el.max.textContent = '—';\n"
+        "    el.min.textContent = '—';\n"
+        "    el.wind.textContent = '—';\n"
+        "    el.pm.textContent = '—';\n"
+        "    setGrade('');\n"
+        "    el.basis.textContent = '위치 미설정';\n"
+        "    if (el.dot) el.dot.classList.remove('live');\n"
+        "    el.note.textContent = noteText || '위치 미설정 · 현재 위치 갱신을 눌러 주세요';\n"
+        "  }\n"
+    )
+    js, n = re.subn(r"  function applySnapshot\(noteText\) \{.*?\n  \}\n", snap_fn, js, count=1, flags=re.S)
+    if n != 1:
+        raise SystemExit("applySnapshot patch failed")
+
+    js = _replace_once(
+        js,
+        "    el.basis.textContent = '현재 위치 · ' + (regionName || (lat.toFixed(2) + ', ' + lng.toFixed(2)));",
+        "    el.basis.textContent = '현재 위치 · ' + (regionName || '위치 확인 중');",
+        "updateBasis fallback",
+    )
+    js = _replace_once(
+        js,
+        "  function fetchRegionBigData(lat, lng) {\n    var url = 'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + lat.toFixed(5) +\n      '&longitude=' + lng.toFixed(5) + '&localityLanguage=ko';\n    return fetchJSON(url, 7000).then(function (d) { return regionFromBigData(d); }).catch(function () { return ''; });\n  }",
+        "  function fetchRegionBigData(lat, lng, ms) {\n    var url = 'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + lat.toFixed(5) +\n      '&longitude=' + lng.toFixed(5) + '&localityLanguage=ko';\n    return fetchJSON(url, ms || 7000).then(function (d) { return regionFromBigData(d); }).catch(function () { return ''; });\n  }",
+        "fetchRegionBigData",
+    )
+    js = _replace_once(
+        js,
+        "  function fetchRegionNominatim(lat, lng) {\n    var url = 'https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat.toFixed(5) +\n      '&lon=' + lng.toFixed(5) + '&zoom=14&accept-language=ko';\n    return fetchJSON(url, 7000).then(function (d) { return regionFromNominatim(d); }).catch(function () { return ''; });\n  }",
+        "  function fetchRegionNominatim(lat, lng, ms) {\n    var url = 'https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat.toFixed(5) +\n      '&lon=' + lng.toFixed(5) + '&zoom=14&accept-language=ko';\n    return fetchJSON(url, ms || 7000).then(function (d) { return regionFromNominatim(d); }).catch(function () { return ''; });\n  }\n"
+        "  function reverseName(lat, lng, ms) {\n"
+        "    ms = ms || 4000;\n"
+        "    return new Promise(function (resolve) {\n"
+        "      var done = false;\n"
+        "      var timer = setTimeout(function () { if (!done) { done = true; resolve(''); } }, ms);\n"
+        "      fetchRegionBigData(lat, lng, ms - 200).then(function (n) { return n || fetchRegionNominatim(lat, lng, ms - 200); })\n"
+        "        .then(function (n) { if (!done) { done = true; clearTimeout(timer); resolve(n || ''); } })\n"
+        "        .catch(function () { if (!done) { done = true; clearTimeout(timer); resolve(''); } });\n"
+        "    });\n"
+        "  }",
+        "fetchRegionNominatim + reverseName",
+    )
+    js, n = re.subn(
+        r"        applySnapshot\('기준 [^\n]*?네트워크 없음\)'\);",
+        "        applySnapshot('위치 미설정 · 네트워크 연결을 확인해 주세요');",
+        js,
+        count=1,
+    )
+    if n != 1:
+        raise SystemExit("offline snapshot patch failed")
+    js, n = re.subn(
+        r"    applySnapshot\(denied \? '기준 [^\n]*?위치 권한 없음\)' : SNAP\.note\);",
+        "    applySnapshot(denied ? '위치 미설정 · 위치 권한을 허용하면 날씨가 표시됩니다' : SNAP.note);",
+        js,
+        count=1,
+    )
+    if n != 1:
+        raise SystemExit("denied snapshot patch failed")
+    js = _replace_once(
+        js,
+        "  window.__carDashRegion = { fromBDC: regionFromBigData, fromNomi: regionFromNominatim, resolve: resolveRegion, get: function () { return regionName; } };",
+        "  window.__carDashRegion = { fromBDC: regionFromBigData, fromNomi: regionFromNominatim, resolve: resolveRegion, get: function () { return regionName; } };\n"
+        "  window.__carDashGeo = { reverseName: reverseName };",
+        "expose geo",
+    )
+    return js
+
+
+def build_html() -> str:
+    weather_js = build_weather_js()
+    script = SETUP_JS + "\n" + SHARED_JS + "\n" + weather_js + "\n" + PAGES_JS
+
+    weather = f"""
+      <div class="p-head">
+        <h2 class="p-title">{ic('CLOUD')} 날씨</h2>
+        <span class="basis"><span class="dot" id="wDot" aria-hidden="true"></span><span id="wBasis">위치 미설정</span></span>
+      </div>
+      <div class="wx-main">
+        <div class="wx-temp"><span id="wTemp">—</span><span class="unit">°C</span></div>
+        <div class="wx-sub">
+          <div class="wx-feels" id="wFeels">위치 미설정</div>
+        </div>
+      </div>
+      <dl class="wx-metrics">
+        <div class="wx-metric"><dt>최고</dt><dd id="wMax">—</dd></div>
+        <div class="wx-metric"><dt>최저</dt><dd id="wMin">—</dd></div>
+        <div class="wx-metric"><dt>바람</dt><dd id="wWind" class="long">—</dd></div>
+        <div class="wx-metric"><dt>초미세먼지</dt><dd><span id="wPm">—</span> <span class="warn" id="wPmGrade" hidden></span></dd></div>
+      </dl>
+      <div class="wx-foot">
+        <span class="wx-note" id="wNote">위치 미설정 · 현재 위치 갱신을 눌러 주세요</span>
+        <button class="wx-refresh" id="wxRefresh" type="button">{ic('LOCATE')}<span id="wxRefreshLabel">현재 위치 갱신</span></button>
+      </div>"""
+
+    html = f"""<!doctype html>
+<html lang="ko" data-wide data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0E1013">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="차량 대시보드">
+<title>차량 대시보드</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css" crossorigin>
+<style>{CSS}{EXTRA_CSS}</style>
+</head>
+<body class="v-standalone">
+<div class="dash">
+  <header class="topbar">
+    <h1 class="brand">차량 대시보드</h1>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="화면 테마 모드">
+        <button type="button" class="seg-btn" data-theme-mode="auto" aria-pressed="true">자동</button>
+        <button type="button" class="seg-btn" data-theme-mode="dark" data-theme-set="dark" aria-pressed="false">야간</button>
+        <button type="button" class="seg-btn" data-theme-mode="light" data-theme-set="light" aria-pressed="false">주간</button>
+      </div>
+      <button type="button" class="ghost-btn" id="editPlacesBtn" aria-label="목적지 설정">{ic('PIN')}<span class="ghost-label">목적지</span></button>
+      <button type="button" class="ghost-btn" id="fsBtn" aria-label="전체화면">{ic('FULLSCREEN')}<span id="fsLabel">전체화면</span></button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="clockcol" aria-label="현재 시각">
+      <div class="clock"><span class="clock-hm" id="clockHM">10:35</span><span class="clock-sec" id="clockSec">:22</span></div>
+      <div class="dateline"><span id="dateMain">12월 25일 금요일</span><span id="dateTag">· 크리스마스</span></div>
+    </section>
+
+    <section class="panel weather" aria-label="날씨">{weather}
+    </section>
+
+    <section class="panel today" aria-label="오늘의 메모와 마지막 주차">
+      <div class="blk">
+        <h2 class="p-title">{ic('CAL')} 오늘의 메모</h2>
+        <button type="button" class="memo is-empty" id="memoBtn" aria-label="오늘의 메모 편집"><span class="memo-text" id="memoText">메모 없음 · 눌러서 추가</span></button>
+      </div>
+      <div class="rule" aria-hidden="true"></div>
+      <div class="blk">
+        <h2 class="p-title">{ic('PIN')} 마지막 주차</h2>
+        <div class="park-place" id="parkPlace">주차 기록 없음</div>
+        <div class="park-meta" id="parkMeta">여기 주차 저장을 눌러 현재 위치를 남겨 주세요</div>
+        <div class="park-actions">
+          <a class="map-link" id="parkMap" href="https://map.naver.com/" target="_blank" rel="noopener" hidden>지도에서 보기 {ic('ARROW')}</a>
+          <button class="park-save" id="parkSave" type="button">{ic('LOCATE')}<span id="parkSaveLabel">여기 주차 저장</span></button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="actions" aria-label="원터치 실행">
+    <a class="act is-empty" data-place-id="home" href="#">
+      {ic('HOME')}
+      <span class="act-txt"><span class="act-label" data-label>집</span><span class="act-sub" data-sub>목적지 설정</span></span>
+    </a>
+    <a class="act is-empty" data-place-id="work" href="#">
+      {ic('BUILDING')}
+      <span class="act-txt"><span class="act-label" data-label>회사</span><span class="act-sub" data-sub>목적지 설정</span></span>
+    </a>
+    <a class="act is-empty" data-place-id="extra" href="#">
+      {ic('FOOD')}
+      <span class="act-txt"><span class="act-label" data-label>목적지</span><span class="act-sub" data-sub>목적지 설정</span></span>
+    </a>
+    <a class="act is-map" href="intent://map#Intent;scheme=nmap;package=com.nhn.android.nmap;end">
+      {ic('NAV')}
+      <span class="act-txt"><span class="act-label">네이버지도</span><span class="act-sub">지도 앱 열기</span></span>
+    </a>
+  </nav>
+</div>
+
+<div class="modal" id="placesModal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="placesTitle">
+    <div class="modal-head">
+      <h2 id="placesTitle">목적지 설정</h2>
+      <button type="button" class="modal-x" data-close="placesModal" aria-label="닫기">{ic('X')}닫기</button>
+    </div>
+    <p class="modal-hint">이 기기의 저장 공간(localStorage)에만 저장됩니다. 위도·경도를 비워 두면 목적지 미설정으로 표시됩니다.</p>
+    <div id="placeRows"></div>
+    <div class="modal-foot">
+      <button type="button" class="btn-ghost" data-close="placesModal">취소</button>
+      <button type="button" class="btn-primary" id="placesSave">저장</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="memoModal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="memoTitle">
+    <div class="modal-head">
+      <h2 id="memoTitle">오늘의 메모</h2>
+      <button type="button" class="modal-x" data-close="memoModal" aria-label="닫기">{ic('X')}닫기</button>
+    </div>
+    <p class="modal-hint">한 줄 메모는 이 기기에만 저장됩니다.</p>
+    <div class="place-row" style="border-top:0;padding-top:4px;">
+      <textarea class="memo-input" id="memoInput" maxlength="120" placeholder="오늘의 한 줄 메모를 적어 주세요"></textarea>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn-ghost" data-close="memoModal">취소</button>
+      <button type="button" class="btn-primary" id="memoSave">저장</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>{script}</script>
+</body>
+</html>
+"""
+    return html
+
+
+MANIFEST = {
+    "name": "차량 대시보드",
+    "short_name": "차량 대시보드",
+    "description": "차량 거치용 시계·날씨·길안내 대시보드",
+    "lang": "ko",
+    "start_url": "./",
+    "scope": "./",
+    "display": "standalone",
+    "orientation": "landscape",
+    "theme_color": "#0E1013",
+    "background_color": "#0E1013",
+    "icons": [
+        {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+        {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+        {"src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+    ],
+}
+
+ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" fill="#0E1013"/>
+  <rect x="36" y="36" width="440" height="440" rx="96" fill="none" stroke="#242933" stroke-width="10"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M128 318a142 142 0 1 1 256 0" stroke="#F2F4F7" stroke-width="30"/>
+    <path d="M256 300 342 206" stroke="#3B82F6" stroke-width="30"/>
+    <path d="M148 290 130 282M172 226 158 212M256 180v20M340 226 354 212M364 290 382 282" stroke="#8B95A5" stroke-width="20"/>
+    <circle cx="256" cy="300" r="24" fill="#F2F4F7" stroke="none"/>
+  </g>
+</svg>
+"""
+
+SW_JS = r"""/* 차량 대시보드 서비스 워커 — 네트워크 우선, 오프라인일 때만 캐시 */
+const CACHE = 'car-dashboard-v1';
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return; // 외부 API(날씨·지오코딩·CDN)는 건드리지 않는다
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req).then((res) => {
+        const copy = res.clone();
+        caches.open(CACHE).then((cache) => cache.put('./index.html', copy)).catch(() => {});
+        return res;
+      }).catch(() => caches.match('./index.html').then((hit) => hit || caches.match('./')))
+    );
+    return;
+  }
+  event.respondWith(
+    caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+      if (res && res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then((cache) => cache.put(req, copy)).catch(() => {});
+      }
+      return res;
+    }))
+  );
+});
+"""
+
+README = """# 차량 대시보드 (GitHub Pages)
+
+차량에 거치한 기기에서 여는 시계·날씨·길안내 대시보드입니다.
+
+- 주소: https://kimtaehyun0422-cell.github.io/car-dashboard/
+- 공개 파일에는 개인 위치·일정 정보가 들어 있지 않습니다. 모든 기본값은 `위치 미설정`, `주차 기록 없음`, `목적지 설정`입니다.
+- 개인 장소·마지막 주차·메모는 기기에서만 `localStorage`에 저장됩니다.
+- `#setup=<base64url JSON>` 해시로 기기에 한 번에 저장할 수 있으며, 해시는 브라우저 안에서 읽은 뒤 주소창에서 지워집니다(서버로 전송되지 않음).
+"""
+
+
+def main():
+    HERE.mkdir(parents=True, exist_ok=True)
+    (HERE / "index.html").write_text(build_html(), encoding="utf-8")
+    (HERE / "manifest.webmanifest").write_text(
+        json.dumps(MANIFEST, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    (HERE / "icon.svg").write_text(ICON_SVG, encoding="utf-8")
+    (HERE / "sw.js").write_text(SW_JS, encoding="utf-8")
+    (HERE / "README.md").write_text(README, encoding="utf-8")
+    (HERE / ".nojekyll").write_text("", encoding="utf-8")
+    print("built index.html:", len((HERE / "index.html").read_bytes()), "bytes")
+
+
+if __name__ == "__main__":
+    main()
