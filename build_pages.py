@@ -41,9 +41,16 @@ def ic(name, extra=""):
 
 EXTRA_CSS = r"""
 /* ---------- pages: schedule / parking save / modal ---------- */
-.sched-btn { display: block; margin-top: 2px; border-radius: var(--r-s); cursor: pointer; }
-.sched-btn .sched li { display: block; }
-.sched-btn .sched li::before { content: none; }
+.sched-block { display: block; cursor: pointer; }
+.sched-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sched-edit {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 26px; padding: 0 9px;
+  border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line);
+  font-size: 11px; font-weight: 600; color: var(--quiet);
+}
+.sched-edit:active { transform: scale(.97); }
+.sched-list li { display: block; }
+.sched-list li::before { content: none; }
 .sched .sched-empty { color: var(--faint); font-weight: 500; font-size: .72em; }
 /* 네이버지도 타일: 단색 딥그린 배경 + 흰 글씨 (그라데이션 없음) */
 @media (min-width: 680px) and (orientation: landscape) {
@@ -127,6 +134,7 @@ html[data-theme="light"] .act.is-map:active { background: #02853E; }
 }
 
 @media (min-width: 680px) and (orientation: landscape) and (max-height: 500px) {
+  .sched-edit { min-height: 20px; padding: 0 7px; font-size: 10px; border-radius: 6px; }
   .park-actions { gap: 4px 8px; }
   .park-save { min-height: 30px; padding: 0 9px; font-size: 11px; gap: 4px; border-radius: 9px; }
   .park-save .ic { width: 12px; height: 12px; }
@@ -403,7 +411,7 @@ PAGES_JS = r"""
   if (editBtn) editBtn.addEventListener('click', function () { openPlacesModal(); });
 
   /* ---------------- 오늘 일정 ---------------- */
-  var schedBtn = document.getElementById('schedBtn');
+  var schedBlock = document.getElementById('schedBlock');
   var schedList = document.getElementById('schedList');
   var schedModal = document.getElementById('schedModal');
   var schedInput = document.getElementById('schedInput');
@@ -443,12 +451,7 @@ PAGES_JS = r"""
     schedModal.hidden = false;
     setTimeout(function () { try { schedInput.focus(); } catch (e) {} }, 30);
   }
-  if (schedBtn) {
-    schedBtn.addEventListener('click', openSchedModal);
-    schedBtn.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSchedModal(); }
-    });
-  }
+  if (schedBlock) schedBlock.addEventListener('click', openSchedModal);
   if (schedModal && schedInput) {
     schedModal.addEventListener('click', function (e) {
       if (e.target === schedModal) { closeModal(schedModal); return; }
@@ -709,9 +712,12 @@ def build_html() -> str:
     </section>
 
     <section class="panel today" aria-label="오늘 일정과 마지막 주차">
-      <div class="blk sched-btn" id="schedBtn" role="button" tabindex="0" aria-label="오늘 일정 편집">
-        <h2 class="p-title">{ic('CAL')} 오늘 일정</h2>
-        <ul class="sched" id="schedList"><li class="sched-empty">등록된 일정 없음</li></ul>
+      <div class="blk sched-block" id="schedBlock">
+        <div class="sched-head">
+          <h2 class="p-title">{ic('CAL')} 오늘 일정</h2>
+          <button type="button" class="sched-edit" id="schedBtn" aria-label="오늘 일정 편집">편집</button>
+        </div>
+        <ul class="sched sched-list" id="schedList"><li class="sched-empty">등록된 일정 없음</li></ul>
       </div>
       <div class="rule" aria-hidden="true"></div>
       <div class="blk">
