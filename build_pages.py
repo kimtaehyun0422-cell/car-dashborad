@@ -2,8 +2,8 @@
 """차량 대시보드 — GitHub Pages(공개 저장소) 배포판 빌드.
 
 공개 저장소에는 개인정보를 절대 넣지 않는다.
-- 기본 화면: 위치 미설정 / 주차 기록 없음 / 목적지 설정 / 메모 없음
-- 개인 장소·주차·메모는 공기계에서 `#setup=<base64url JSON>` 해시로 한 번에 저장하고
+- 기본 화면: 위치 미설정 / 주차 기록 없음 / 목적지 설정 / 등록된 일정 없음
+- 개인 장소·주차·오늘 일정·메모는 공기계에서 `#setup=<base64url JSON>` 해시로 한 번에 저장하고
   해시는 history.replaceState 로 주소창에서 지운다(localStorage 에만 남음).
 
 기본 CSS·아이콘·공통 스크립트(테마/시계)는 work/car-dashboard/build.py 의 것을 그대로 쓴다.
@@ -35,14 +35,11 @@ def ic(name, extra=""):
 
 
 EXTRA_CSS = r"""
-/* ---------- pages: memo / parking save / modal ---------- */
-.memo {
-  display: block; width: 100%; text-align: left; margin-top: 8px; padding: 0;
-  font-size: clamp(18px, 4.4vh, 34px); font-weight: 600; letter-spacing: -0.01em; line-height: 1.3;
-  transition: color .15s ease-out;
-}
-.memo-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.memo.is-empty .memo-text { color: var(--faint); font-weight: 500; font-size: .72em; }
+/* ---------- pages: schedule / parking save / modal ---------- */
+.sched-btn { display: block; margin-top: 2px; border-radius: var(--r-s); cursor: pointer; }
+.sched-btn .sched li { display: block; }
+.sched-btn .sched li::before { content: none; }
+.sched .sched-empty { color: var(--faint); font-weight: 500; font-size: .72em; }
 .park-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 2px; }
 .park-save {
   display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px;
@@ -81,12 +78,12 @@ EXTRA_CSS = r"""
 .pr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; margin-top: 6px; }
 .pr-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; font-weight: 600; color: var(--quiet); }
 .pr-field.wide { grid-column: 1 / -1; }
-.pr-field input, .memo-input {
+.pr-field input, .sched-input {
   width: 100%; min-height: 42px; padding: 8px 10px; border-radius: 10px;
   border: 1px solid var(--line-2); background: var(--bg); color: var(--text);
   font: inherit; font-size: 14px; font-weight: 500;
 }
-.memo-input { min-height: 110px; resize: vertical; line-height: 1.4; }
+.sched-input { min-height: 110px; resize: vertical; line-height: 1.4; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .btn-ghost {
   min-height: 44px; padding: 0 16px; border-radius: 10px; background: var(--surface-2);
@@ -104,7 +101,6 @@ EXTRA_CSS = r"""
 }
 
 @media (min-width: 680px) and (orientation: landscape) {
-  .memo { margin-top: clamp(4px, 1.4vh, 12px); font-size: clamp(17px, 4vh, 38px); }
   .park-save { min-height: clamp(44px, 5.8vh, 52px); padding: 0 clamp(12px, 1.4vw, 18px); font-size: clamp(12px, 2.15vh, 19px); gap: clamp(5px, 0.7vw, 8px); }
   .park-save .ic { width: clamp(14px, 2.2vh, 20px); height: clamp(14px, 2.2vh, 20px); }
   .modal-card { padding: clamp(14px, 2.6vh, 24px) clamp(16px, 2vw, 28px); }
@@ -113,13 +109,12 @@ EXTRA_CSS = r"""
 }
 
 @media (min-width: 680px) and (orientation: landscape) and (max-height: 430px) {
-  .memo { margin-top: 2px; font-size: 14px; }
   .park-actions { gap: 4px 8px; }
   .park-save { min-height: 30px; padding: 0 9px; font-size: 11px; gap: 4px; border-radius: 9px; }
   .park-save .ic { width: 12px; height: 12px; }
   .modal { padding: 8px; }
   .modal-card { border-radius: 14px; }
-  .pr-field input, .memo-input { min-height: 34px; padding: 5px 8px; font-size: 13px; }
+  .pr-field input, .sched-input { min-height: 34px; padding: 5px 8px; font-size: 13px; }
   .btn-ghost, .btn-primary { min-height: 36px; padding: 0 12px; font-size: 13px; }
   .modal-foot { margin-top: 8px; }
 }
@@ -177,6 +172,16 @@ SETUP_JS = r"""
       var notes = data.notes.replace(/\s+/g, ' ').trim().slice(0, 120);
       if (notes) localStorage.setItem('car_dash_notes', notes);
     }
+    if (data && Array.isArray(data.schedule)) {
+      /* schedule만 들어 있는 #setup= 이면 places·parking·notes는 그대로 둔다. */
+      var sched = [];
+      for (var k = 0; k < data.schedule.length && sched.length < 8; k++) {
+        var item = String(data.schedule[k] == null ? '' : data.schedule[k]).replace(/\s+/g, ' ').trim().slice(0, 60);
+        if (item) sched.push(item);
+      }
+      if (sched.length) localStorage.setItem('car_dash_schedule', JSON.stringify(sched));
+      else localStorage.removeItem('car_dash_schedule');
+    }
     window.__carDashSetupApplied = true;
   } catch (e) {}
   try {
@@ -192,7 +197,8 @@ PAGES_JS = r"""
   'use strict';
   var PLACES_KEY = 'car_dash_places';
   var PARK_KEY = 'car_dash_parking';
-  var NOTES_KEY = 'car_dash_notes';
+  var SCHED_KEY = 'car_dash_schedule';
+  var MAX_SCHED = 8;
   var DEFAULT_LABELS = { home: '집', work: '회사', extra: '목적지' };
   var SLOT_TITLES = { home: '집', work: '회사', extra: '목적지 3' };
 
@@ -366,35 +372,74 @@ PAGES_JS = r"""
   var editBtn = document.getElementById('editPlacesBtn');
   if (editBtn) editBtn.addEventListener('click', function () { openPlacesModal(); });
 
-  /* ---------------- 오늘의 메모 ---------------- */
-  var memoBtn = document.getElementById('memoBtn');
-  var memoText = document.getElementById('memoText');
-  var memoModal = document.getElementById('memoModal');
-  var memoInput = document.getElementById('memoInput');
-  function renderMemo() {
-    var v = '';
-    try { v = localStorage.getItem(NOTES_KEY) || ''; } catch (e) {}
-    if (memoText) memoText.textContent = v ? v : '메모 없음 · 눌러서 추가';
-    if (memoBtn) memoBtn.classList.toggle('is-empty', !v);
+  /* ---------------- 오늘 일정 ---------------- */
+  var schedBtn = document.getElementById('schedBtn');
+  var schedList = document.getElementById('schedList');
+  var schedModal = document.getElementById('schedModal');
+  var schedInput = document.getElementById('schedInput');
+  function cleanScheduleItem(v) {
+    return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 60);
   }
-  if (memoBtn && memoModal && memoInput) {
-    memoBtn.addEventListener('click', function () {
-      try { memoInput.value = localStorage.getItem(NOTES_KEY) || ''; } catch (e) { memoInput.value = ''; }
-      memoModal.hidden = false;
-      setTimeout(function () { try { memoInput.focus(); } catch (e) {} }, 30);
+  function loadSchedule() {
+    var arr = readJson(SCHED_KEY, []);
+    if (!Array.isArray(arr)) return [];
+    var out = [];
+    for (var i = 0; i < arr.length && out.length < MAX_SCHED; i++) {
+      var item = cleanScheduleItem(arr[i]);
+      if (item) out.push(item);
+    }
+    return out;
+  }
+  function renderSchedule() {
+    if (!schedList) return;
+    var arr = loadSchedule();
+    schedList.innerHTML = '';
+    if (!arr.length) {
+      var empty = document.createElement('li');
+      empty.className = 'sched-empty';
+      empty.textContent = '등록된 일정 없음';
+      schedList.appendChild(empty);
+      return;
+    }
+    for (var i = 0; i < arr.length; i++) {
+      var li = document.createElement('li');
+      li.textContent = '• ' + arr[i];
+      schedList.appendChild(li);
+    }
+  }
+  function openSchedModal() {
+    if (!schedModal || !schedInput) return;
+    schedInput.value = loadSchedule().join('\n');
+    schedModal.hidden = false;
+    setTimeout(function () { try { schedInput.focus(); } catch (e) {} }, 30);
+  }
+  if (schedBtn) {
+    schedBtn.addEventListener('click', openSchedModal);
+    schedBtn.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSchedModal(); }
     });
-    memoModal.addEventListener('click', function (e) {
-      if (e.target === memoModal) { closeModal(memoModal); return; }
+  }
+  if (schedModal && schedInput) {
+    schedModal.addEventListener('click', function (e) {
+      if (e.target === schedModal) { closeModal(schedModal); return; }
       var x = e.target.closest ? e.target.closest('[data-close]') : null;
       if (x) closeModal(document.getElementById(x.getAttribute('data-close')));
     });
-    var memoSave = document.getElementById('memoSave');
-    if (memoSave) memoSave.addEventListener('click', function () {
-      var v = memoInput.value.replace(/\s+/g, ' ').trim().slice(0, 120);
-      try { if (v) localStorage.setItem(NOTES_KEY, v); else localStorage.removeItem(NOTES_KEY); } catch (e) {}
-      closeModal(memoModal);
-      renderMemo();
-      toast(v ? '메모를 저장했습니다.' : '메모를 지웠습니다.');
+    var schedSave = document.getElementById('schedSave');
+    if (schedSave) schedSave.addEventListener('click', function () {
+      var lines = String(schedInput.value || '').split(/\r?\n/);
+      var out = [];
+      for (var i = 0; i < lines.length && out.length < MAX_SCHED; i++) {
+        var v = cleanScheduleItem(lines[i]);
+        if (v) out.push(v);
+      }
+      try {
+        if (out.length) localStorage.setItem(SCHED_KEY, JSON.stringify(out));
+        else localStorage.removeItem(SCHED_KEY);
+      } catch (e) {}
+      closeModal(schedModal);
+      renderSchedule();
+      toast(out.length ? '오늘 일정을 저장했습니다.' : '오늘 일정을 비웠습니다.');
     });
   }
 
@@ -457,7 +502,7 @@ PAGES_JS = r"""
   });
 
   renderPlaces();
-  renderMemo();
+  renderSchedule();
   renderParking();
 
   /* ---------------- service worker (설치·오프라인) ---------------- */
@@ -633,10 +678,10 @@ def build_html() -> str:
     <section class="panel weather" aria-label="날씨">{weather}
     </section>
 
-    <section class="panel today" aria-label="오늘의 메모와 마지막 주차">
-      <div class="blk">
-        <h2 class="p-title">{ic('CAL')} 오늘의 메모</h2>
-        <button type="button" class="memo is-empty" id="memoBtn" aria-label="오늘의 메모 편집"><span class="memo-text" id="memoText">메모 없음 · 눌러서 추가</span></button>
+    <section class="panel today" aria-label="오늘 일정과 마지막 주차">
+      <div class="blk sched-btn" id="schedBtn" role="button" tabindex="0" aria-label="오늘 일정 편집">
+        <h2 class="p-title">{ic('CAL')} 오늘 일정</h2>
+        <ul class="sched" id="schedList"><li class="sched-empty">등록된 일정 없음</li></ul>
       </div>
       <div class="rule" aria-hidden="true"></div>
       <div class="blk">
@@ -686,19 +731,19 @@ def build_html() -> str:
   </div>
 </div>
 
-<div class="modal" id="memoModal" hidden>
-  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="memoTitle">
+<div class="modal" id="schedModal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="schedTitle">
     <div class="modal-head">
-      <h2 id="memoTitle">오늘의 메모</h2>
-      <button type="button" class="modal-x" data-close="memoModal" aria-label="닫기">{ic('X')}닫기</button>
+      <h2 id="schedTitle">오늘 일정</h2>
+      <button type="button" class="modal-x" data-close="schedModal" aria-label="닫기">{ic('X')}닫기</button>
     </div>
-    <p class="modal-hint">한 줄 메모는 이 기기에만 저장됩니다.</p>
+    <p class="modal-hint">한 줄에 일정 하나씩 적어 주세요. 일정은 이 기기에만 저장됩니다.</p>
     <div class="place-row" style="border-top:0;padding-top:4px;">
-      <textarea class="memo-input" id="memoInput" maxlength="120" placeholder="오늘의 한 줄 메모를 적어 주세요"></textarea>
+      <textarea class="sched-input" id="schedInput" maxlength="500" placeholder="예) 회의 10:00"></textarea>
     </div>
     <div class="modal-foot">
-      <button type="button" class="btn-ghost" data-close="memoModal">취소</button>
-      <button type="button" class="btn-primary" id="memoSave">저장</button>
+      <button type="button" class="btn-ghost" data-close="schedModal">취소</button>
+      <button type="button" class="btn-primary" id="schedSave">저장</button>
     </div>
   </div>
 </div>
@@ -742,7 +787,7 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" widt
 """
 
 SW_JS = r"""/* 차량 대시보드 서비스 워커 — 네트워크 우선, 오프라인일 때만 캐시 */
-const CACHE = 'car-dashboard-v1';
+const CACHE = 'car-dashboard-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -790,8 +835,8 @@ README = """# 차량 대시보드 (GitHub Pages)
 차량에 거치한 기기에서 여는 시계·날씨·길안내 대시보드입니다.
 
 - 주소: https://kimtaehyun0422-cell.github.io/car-dashborad/
-- 공개 파일에는 개인 위치·일정 정보가 들어 있지 않습니다. 모든 기본값은 `위치 미설정`, `주차 기록 없음`, `목적지 설정`입니다.
-- 개인 장소·마지막 주차·메모는 기기에서만 `localStorage`에 저장됩니다.
+- 공개 파일에는 개인 위치·일정 정보가 들어 있지 않습니다. 모든 기본값은 `위치 미설정`, `주차 기록 없음`, `목적지 설정`, `등록된 일정 없음`입니다.
+- 개인 장소·마지막 주차·오늘 일정은 기기에서만 `localStorage`에 저장됩니다.
 - `#setup=<base64url JSON>` 해시로 기기에 한 번에 저장할 수 있으며, 해시는 브라우저 안에서 읽은 뒤 주소창에서 지워집니다(서버로 전송되지 않음).
 """
 
