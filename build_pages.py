@@ -237,7 +237,7 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
   .grid { grid-template-columns: minmax(0, 1.46fr) minmax(0, 1.11fr) minmax(0, 0.87fr); gap: clamp(14px, 1.6vw, 30px); }
   .clock-hm { font-size: clamp(84px, min(28vh, 12.7vw), 220px); }
   .clock-sec { font-size: clamp(26px, min(8.4vh, 3.8vw), 66px); margin-left: clamp(4px, 0.45vw, 8px); }
-  .dateline { margin-top: clamp(12px, 3.2vh, 32px); font-size: clamp(16px, min(5.2vh, 2.25vw), 34px); line-height: 1.3; }
+  .dateline { margin-top: clamp(18px, 5.2vh, 36px); font-size: clamp(18px, min(6.15vh, 2.75vw), 40px); line-height: 1.3; }
 
   .wx-main { margin-top: clamp(6px, 2.2vh, 20px); gap: clamp(8px, 1.2vw, 18px); }
   .wx-ic { width: clamp(46px, 11vh, 64px); height: clamp(46px, 11vh, 64px); }
@@ -256,7 +256,7 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
   .grid { grid-template-columns: minmax(0, 1.22fr) minmax(0, 1.2fr) minmax(0, 0.86fr); }
   .clock-hm { font-size: clamp(44px, min(31.5vh, 11vw), 150px); }
   .clock-sec { font-size: clamp(16px, min(9.5vh, 3.3vw), 45px); }
-  .dateline { margin-top: clamp(8px, 3vh, 18px); font-size: clamp(13px, min(5.4vh, 2.1vw), 26px); line-height: 1.28; gap: 0 0.35em; }
+  .dateline { margin-top: clamp(10px, 5.3vh, 26px); font-size: clamp(14px, min(6.4vh, 2.45vw), 30px); line-height: 1.28; gap: 0 0.35em; }
 
   .wx-main { margin-top: 2px; gap: 8px; }
   .wx-ic { width: clamp(34px, 10vh, 56px); height: clamp(34px, 10vh, 56px); }
@@ -884,7 +884,7 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" widt
 """
 
 SW_JS = r"""/* 차량 대시보드 서비스 워커 — 네트워크 우선, 오프라인일 때만 캐시 */
-const CACHE = 'car-dashboard-v4';
+const CACHE = 'car-dashboard-v5';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
