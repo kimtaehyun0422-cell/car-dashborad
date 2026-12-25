@@ -46,6 +46,10 @@ EXTRA_CSS = r"""
 .sched-btn .sched li::before { content: none; }
 .sched .sched-empty { color: var(--faint); font-weight: 500; font-size: .72em; }
 /* 네이버지도 타일: 단색 딥그린 배경 + 흰 글씨 (그라데이션 없음) */
+@media (min-width: 680px) and (orientation: landscape) {
+  /* 실제 보이는 높이(--app-h, JS가 설정)로 맞춰 숨은 툴바만큼 넘치지 않게 한다. */
+  .dash { height: var(--app-h, 100dvh); }
+}
 .act.is-map { background: #028A3F; }
 .act.is-map .ic, .act.is-map .act-label { color: #FFFFFF; }
 .act.is-map .act-sub { color: rgba(255, 255, 255, 0.85); }
@@ -209,6 +213,18 @@ SETUP_JS = r"""
 PAGES_JS = r"""
 (function () {
   'use strict';
+  /* Android Chrome: 숨은 주소창까지 포함하는 100vh 대신 실제 보이는 높이로 맞춘다. */
+  function fitAppHeight() {
+    var vv = window.visualViewport;
+    var h = (vv && vv.height) ? vv.height : window.innerHeight;
+    if (h > 0) document.documentElement.style.setProperty('--app-h', Math.round(h) + 'px');
+  }
+  fitAppHeight();
+  window.addEventListener('resize', fitAppHeight);
+  window.addEventListener('orientationchange', function () { setTimeout(fitAppHeight, 150); });
+  if (window.visualViewport) {
+    try { window.visualViewport.addEventListener('resize', fitAppHeight); } catch (e) {}
+  }
   var PLACES_KEY = 'car_dash_places';
   var PARK_KEY = 'car_dash_parking';
   var SCHED_KEY = 'car_dash_schedule';
