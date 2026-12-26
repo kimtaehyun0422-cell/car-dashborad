@@ -357,6 +357,15 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
   .speed-tag { font-size: clamp(9.5px, min(2.3vh, 0.95vw), 12px); gap: 4px; }
   .speed-dot { width: 6px; height: 6px; }
 }
+
+/* 속도계 하단선 정렬 — 왼쪽 열(시계·날짜·속도계)을 세로 flex 로 펼쳐
+   속도계(#speedBox)의 아래 테두리를 오른쪽 날씨·일정 카드(.panel)의 하단 테두리(=.grid 하단)에 맞춘다.
+   시계+날짜 줄은 위·가운데 영역에(auto 여백 반씩) 놓인다. */
+@media (min-width: 680px) and (orientation: landscape) and (min-height: 350px) {
+  .clockcol { height: 100%; display: flex; flex-direction: column; }
+  .clock { margin-top: auto; }
+  .speed { margin-top: auto; }
+}
 """
 
 SETUP_JS = r"""
@@ -1105,7 +1114,7 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" widt
 """
 
 SW_JS = r"""/* 차량 대시보드 서비스 워커 — 네트워크 우선, 오프라인일 때만 캐시 */
-const CACHE = 'car-dashboard-v8';
+const CACHE = 'car-dashboard-v9';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
