@@ -356,12 +356,39 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
   .speed-unit { font-size: clamp(11px, min(3.1vh, 1.3vw), 15px); }
   .speed-tag { font-size: clamp(9.5px, min(2.3vh, 0.95vw), 12px); gap: 4px; }
   .speed-dot { width: 6px; height: 6px; }
+  /* 오늘 일정·마지막 주차 카드가 실제 데이터(일정 2줄 + 주차 2버튼)로도 grid 행 안에 들어오게 미세 조정 */
+  .today { gap: 3px; }
+  .sched li { line-height: 1.25; }
+  .park-actions { gap: 2px 6px; }
+  .map-link { min-height: 28px; }
+  .park-save { min-height: 26px; }
+  /* 날씨 카드 하단(갱신 각주 + 현재 위치 갱신 버튼)을 한 줄로 고정해 좁은 날씨 열에서도 줄바꿈으로 카드가 커지지 않게 한다 */
+  .wx-foot { flex-wrap: nowrap; gap: 4px 6px; }
+  .wx-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .wx-refresh { flex: none; }
+}
+
+/* ultra short landscape phone (e.g. 720×324) — 상단바·하단 액션 바·카드 여백을 줄여
+   실제 데이터(일정 2줄 + 주차 버튼)가 하단 액션 바와 겹치지 않게 넣는다. */
+@media (min-width: 680px) and (orientation: landscape) and (max-height: 345px) {
+  .dash { padding: 4px 10px; gap: 5px; }
+  .topbar { min-height: 28px; }
+  .brand { font-size: 10.5px; }
+  .seg { padding: 2px; }
+  .seg-btn { min-height: 24px; min-width: 36px; padding: 0 8px; font-size: 11px; }
+  .panel { padding: 5px 8px; border-radius: 12px; }
+  .wx-note { font-size: 9.5px; }
+  .wx-refresh { min-height: 30px; padding: 0 8px; font-size: 11px; gap: 4px; }
+  .wx-refresh .ic { width: 13px; height: 13px; }
+  .actions { border-radius: 12px; }
+  .act { min-height: 52px; }
 }
 
 /* 속도계 하단선 정렬 — 왼쪽 열(시계·날짜·속도계)을 세로 flex 로 펼쳐
    속도계(#speedBox)의 아래 테두리를 오른쪽 날씨·일정 카드(.panel)의 하단 테두리(=.grid 하단)에 맞춘다.
-   시계+날짜 줄은 위·가운데 영역에(auto 여백 반씩) 놓인다. */
-@media (min-width: 680px) and (orientation: landscape) and (min-height: 350px) {
+   시계+날짜 줄은 위·가운데 영역에(auto 여백 반씩) 놓인다.
+   (v9은 min-height:350px 이라 324px 높이 화면에서 빠졌던 것을 280px 로 낮춰 모든 가로 화면에 적용) */
+@media (min-width: 680px) and (orientation: landscape) and (min-height: 280px) {
   .clockcol { height: 100%; display: flex; flex-direction: column; }
   .clock { margin-top: auto; }
   .speed { margin-top: auto; }
@@ -793,9 +820,26 @@ PAGES_JS = r"""
   window.addEventListener('pagehide', stopSpeedWatch);
 
   /* ---------------- service worker (설치·오프라인) ---------------- */
+  /* 배포 직후 새 서비스 워커가 제어를 넘겨받으면(기존 컨트롤러가 있던 경우만) 한 번 새로고침해
+     새 index.html 을 바로 받는다. 첫 설치(clients.claim) 때는 기존 컨트롤러가 없으므로 새로고침하지 않는다. */
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    var hadController = !!navigator.serviceWorker.controller;
+    var swReloaded = false;
+    try {
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (swReloaded || !hadController) return;
+        swReloaded = true;
+        try { location.reload(); } catch (e) {}
+      });
+    } catch (e) {}
     window.addEventListener('load', function () {
-      try { navigator.serviceWorker.register('./sw.js').catch(function () {}); } catch (e) {}
+      try {
+        navigator.serviceWorker.register('./sw.js').then(function (reg) {
+          /* Chromium 은 마지막 확인 후 24시간이 지나지 않으면 이동(navigation) 때 sw.js 업데이트를 확인하지 않는다.
+             앱을 열 때마다 한 번 sw.js 를 확인해 배포된 새 버전이 바로 설치·반영되게 한다. */
+          try { if (reg && reg.update) reg.update().catch(function () {}); } catch (e2) {}
+        }).catch(function () {});
+      } catch (e) {}
     });
   }
 })();
@@ -1114,12 +1158,16 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" widt
 """
 
 SW_JS = r"""/* 차량 대시보드 서비스 워커 — 네트워크 우선, 오프라인일 때만 캐시 */
-const CACHE = 'car-dashboard-v9';
+const CACHE = 'car-dashboard-v10';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
+/* GitHub Pages 는 cache-control: max-age=600 이라 일반 fetch 는 최대 10분 묵은 HTML 을 준다.
+   설치·이동(navigation) 때는 HTTP 캐시를 건너뛰어 배포 직후 새 빌드를 받게 한다. */
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting())
+    caches.open(CACHE)
+      .then((cache) => cache.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -1137,7 +1185,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return; // 외부 API(날씨·지오코딩·CDN)는 건드리지 않는다
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req).then((res) => {
+      fetch(req, { cache: 'no-store' }).then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((cache) => cache.put('./index.html', copy)).catch(() => {});
         return res;
