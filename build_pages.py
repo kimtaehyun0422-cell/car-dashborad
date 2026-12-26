@@ -31,6 +31,23 @@ ICONS = dict(_base.ICONS)
 ICONS["X"] = '<path d="M6 6l12 12M18 6L6 18"/>'
 SHARED_JS = _base.SHARED_JS
 
+# theme-color 메타는 OS 색 모드용(media) 2개 + JS 가 바꾸는 동적 1개를 둔다.
+# 야간(다크)으로 바뀌면 모든 theme-color 메타를 다크 배경색으로 맞춰
+# 브라우저 상단 영역(상태바·툴바)에 밝은 색이 남지 않게 한다.
+_TC_OLD = (
+    "    var meta = document.querySelector('meta[name=\"theme-color\"]');\n"
+    "    if (meta) meta.setAttribute('content', t === 'light' ? '#F4F4F1' : '#0E1013');"
+)
+_TC_NEW = (
+    "    var metas = document.querySelectorAll('meta[name=\"theme-color\"]');\n"
+    "    for (var mi = 0; mi < metas.length; mi++) {\n"
+    "      metas[mi].setAttribute('content', t === 'light' ? '#F4F4F1' : '#0E1013');\n"
+    "    }"
+)
+if _TC_OLD not in SHARED_JS:
+    raise SystemExit("theme-color meta patch failed")
+SHARED_JS = SHARED_JS.replace(_TC_OLD, _TC_NEW, 1)
+
 # 날씨 아이콘 9종 — 24×24 뷰박스 선형 SVG(이모지·그라데이션 0, 기존 .ic 와 같은 1.7px 단색 선).
 # WMO weather_code 는 wmoText() 의 한글 구분(맑음/대체로 맑음·구름 조금/흐림/안개/이슬비·비/눈/소나기/뇌우)으로
 # 매핑되고, 그 구분이 아래 아이콘 키로 이어진다.
@@ -94,7 +111,8 @@ _AUTO_FS_JS = """  /* fullscreen — 버튼 없이 항상 전체화면: 로드 �
     var req = doc.requestFullscreen || doc.webkitRequestFullscreen;
     if (!req) return;
     try {
-      var fp = req.call(doc);
+      /* navigationUI:'hide' — 전체화면 상태 표시줄/전환 UI 를 숨겨 상단에 밝은 1px 띠가 남지 않게 한다 */
+      var fp = req.call(doc, { navigationUI: 'hide' });
       if (fp && fp.catch) fp.catch(function () {});
     } catch (e) {}
   }
@@ -119,6 +137,51 @@ def ic(name, extra=""):
 
 
 EXTRA_CSS = r"""
+/* ---------- dark top edge: 야간 모드 화면 맨 위 1px 흰 선/밝은 띠 제거 ----------
+   - <html> 자체에도 배경을 칠한다(캔버스·오버스크롤·컷아웃·전체화면 backdrop 까지 다크)
+   - 전체화면(:fullscreen)과 ::backdrop 도 배경색으로 고정
+   - 상단바(.topbar)는 테두리·그림자 없이 배경색만, safe-area 상단 띠도 같은 배경색 */
+html { background-color: var(--bg); }
+html:fullscreen, html:-webkit-full-screen { background-color: var(--bg) !important; }
+::backdrop { background-color: var(--bg); }
+body { background-color: var(--bg); }
+.dash { background-color: var(--bg); }
+.topbar { background: var(--bg); border-top: 0; border-bottom: 0; box-shadow: none; }
+body::before {
+  content: ""; position: fixed; left: 0; right: 0; top: 0;
+  height: env(safe-area-inset-top, 0px);
+  background-color: var(--bg); pointer-events: none; z-index: 90;
+}
+
+/* ---------- GPS 속도계 (시계·날짜 아래, 주간·야간 공용 변수) ---------- */
+.speed {
+  display: inline-flex; align-items: baseline; gap: 6px 12px; flex-wrap: nowrap;
+  margin-top: clamp(10px, 2.4vh, 22px);
+  padding: clamp(6px, 1.2vh, 12px) clamp(12px, 1.4vw, 20px);
+  border: 1px solid var(--line); border-radius: var(--r-s);
+  background: var(--surface);
+  align-self: flex-start; max-width: 100%;
+  line-height: 1;
+}
+.speed-val { display: inline-flex; align-items: baseline; gap: 5px; }
+.speed-num {
+  font-family: 'Barlow Condensed', 'Roboto Condensed', 'Liberation Sans', 'Noto Sans CJK KR', system-ui, sans-serif;
+  font-size: clamp(30px, min(9vh, 4vw), 58px);
+  font-weight: 600; letter-spacing: -0.015em; color: var(--text);
+  font-variant-numeric: tabular-nums; min-width: 1.3em; text-align: right;
+}
+.speed-unit {
+  font-size: clamp(11px, min(2.7vh, 1.2vw), 17px); font-weight: 600; color: var(--quiet);
+}
+.speed-tag {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: clamp(9.5px, min(2.1vh, 0.95vw), 12px); font-weight: 700; letter-spacing: .07em;
+  color: var(--quiet);
+}
+.speed-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex: none; }
+.speed.live .speed-dot { background: var(--accent); }
+.speed.live .speed-tag { color: var(--text); }
+
 /* ---------- pages: schedule / parking save / modal ---------- */
 .sched-block { display: block; cursor: pointer; }
 .sched-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -257,6 +320,11 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
   .clock-hm { font-size: clamp(44px, min(31.5vh, 11vw), 150px); }
   .clock-sec { font-size: clamp(16px, min(9.5vh, 3.3vw), 45px); }
   .dateline { margin-top: clamp(10px, 5.3vh, 26px); font-size: clamp(14px, min(6.4vh, 2.45vw), 30px); line-height: 1.28; gap: 0 0.35em; }
+  .speed { margin-top: clamp(6px, 1.8vh, 14px); padding: clamp(4px, 1vh, 8px) clamp(8px, 1vw, 14px); gap: 4px 8px; border-radius: 9px; }
+  .speed-num { font-size: clamp(24px, min(9.4vh, 4vw), 40px); }
+  .speed-unit { font-size: clamp(10px, min(2.7vh, 1.15vw), 13px); }
+  .speed-tag { font-size: clamp(9px, min(2.1vh, 0.9vw), 11px); gap: 4px; }
+  .speed-dot { width: 5px; height: 5px; }
 
   .wx-main { margin-top: 2px; gap: 8px; }
   .wx-ic { width: clamp(34px, 10vh, 56px); height: clamp(34px, 10vh, 56px); }
@@ -585,6 +653,72 @@ PAGES_JS = r"""
   renderSchedule();
   renderParking();
 
+  /* ---------------- GPS 속도계 (navigator.geolocation.watchPosition) ---------------- */
+  var speedBox = document.getElementById('speedBox');
+  var speedNum = document.getElementById('speedNum');
+  var speedWatchId = null;
+  var speedShown = null;   /* 현재 화면에 보이는 값(정수 km/h) 또는 null(--) */
+  function setSpeed(v) {
+    speedShown = v;
+    if (speedNum) speedNum.textContent = (v === null) ? '--' : String(v);
+    if (speedBox) speedBox.classList.toggle('live', v !== null);
+  }
+  function onSpeedPos(pos) {
+    var c = pos && pos.coords;
+    if (!c) return;
+    var acc = Number(c.accuracy);
+    /* 정확도가 60m 보다 나쁘면 값이 튀지 않게 보호: 이전 값 유지, 없으면 -- */
+    if (isFinite(acc) && acc > 60) {
+      if (speedShown === null) setSpeed(null);
+      return;
+    }
+    var raw = c.speed;
+    if (raw === null || raw === undefined || !isFinite(Number(raw))) {
+      setSpeed(null);   /* speed 미제공(신호 대기·실내) → -- */
+      return;
+    }
+    var kmh = Number(raw) * 3.6;   /* m/s → km/h */
+    if (kmh < 3) kmh = 0;          /* 저속 노이즈 필터: 3km/h 미만은 0 */
+    setSpeed(Math.round(kmh));
+  }
+  function onSpeedErr() {
+    /* 권한 거부·위치 미지원 등 — 팝업 없이 조용히 -- */
+    setSpeed(null);
+  }
+  function startSpeedWatch() {
+    if (speedWatchId !== null) return;
+    if (!navigator.geolocation || !navigator.geolocation.watchPosition) return;
+    try {
+      speedWatchId = navigator.geolocation.watchPosition(onSpeedPos, onSpeedErr, {
+        enableHighAccuracy: true, maximumAge: 1000, timeout: 10000
+      });
+    } catch (e) {
+      speedWatchId = null;
+      setSpeed(null);
+    }
+  }
+  function stopSpeedWatch() {
+    if (speedWatchId !== null && navigator.geolocation && navigator.geolocation.clearWatch) {
+      try { navigator.geolocation.clearWatch(speedWatchId); } catch (e) {}
+    }
+    speedWatchId = null;
+  }
+  setSpeed(null);
+  if (document.hidden) {
+    stopSpeedWatch();
+  } else {
+    startSpeedWatch();
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      stopSpeedWatch();
+      setSpeed(null);   /* 다시 볼 때 묵은 속도가 남지 않게 -- 로 */
+    } else {
+      startSpeedWatch();
+    }
+  });
+  window.addEventListener('pagehide', stopSpeedWatch);
+
   /* ---------------- service worker (설치·오프라인) ---------------- */
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     window.addEventListener('load', function () {
@@ -770,6 +904,8 @@ def build_html() -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0E1013" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F4F4F1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0E1013">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -799,6 +935,10 @@ def build_html() -> str:
     <section class="clockcol" aria-label="현재 시각">
       <div class="clock"><span class="clock-hm" id="clockHM">10:35</span><span class="clock-sec" id="clockSec">:22</span></div>
       <div class="dateline"><span id="dateMain">12월 25일 금요일</span><span id="dateTag">· 크리스마스</span></div>
+      <div class="speed" id="speedBox" aria-label="GPS 속도계">
+        <span class="speed-val"><span class="speed-num" id="speedNum">--</span><span class="speed-unit">km/h</span></span>
+        <span class="speed-tag"><span class="speed-dot" aria-hidden="true"></span>GPS</span>
+      </div>
     </section>
 
     <section class="panel weather" aria-label="날씨">{weather}
@@ -838,9 +978,9 @@ def build_html() -> str:
       {ic('FOOD')}
       <span class="act-txt"><span class="act-label" data-label>목적지</span><span class="act-sub" data-sub>미설정</span></span>
     </a>
-    <a class="act is-map" href="intent://map#Intent;scheme=nmap;package=com.nhn.android.nmap;end">
+    <a class="act is-map" href="intent://navigation?&amp;appname=car_dash#Intent;scheme=nmap;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=com.nhn.android.nmap;end">
       {ic('NAV')}
-      <span class="act-txt"><span class="act-label">네이버지도</span><span class="act-sub">지도 앱 열기</span></span>
+      <span class="act-txt"><span class="act-label">네이버지도</span><span class="act-sub">안전운행 바로 시작</span></span>
     </a>
   </nav>
 </div>
@@ -901,7 +1041,7 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" widt
 """
 
 SW_JS = r"""/* 차량 대시보드 서비스 워커 — 네트워크 우선, 오프라인일 때만 캐시 */
-const CACHE = 'car-dashboard-v6';
+const CACHE = 'car-dashboard-v7';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
