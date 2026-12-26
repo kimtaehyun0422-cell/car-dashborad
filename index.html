@@ -354,30 +354,30 @@ body::before {
 
 /* ---------- GPS 속도계 (시계·날짜 아래, 주간·야간 공용 변수) ---------- */
 .speed {
-  display: inline-flex; align-items: baseline; gap: 6px 12px; flex-wrap: nowrap;
+  display: inline-flex; align-items: baseline; gap: 6px 13px; flex-wrap: nowrap;
   margin-top: clamp(10px, 2.4vh, 22px);
-  padding: clamp(6px, 1.2vh, 12px) clamp(12px, 1.4vw, 20px);
+  padding: clamp(8px, 1.5vh, 14px) clamp(13px, 1.5vw, 22px);
   border: 1px solid var(--line); border-radius: var(--r-s);
   background: var(--surface);
   align-self: flex-start; max-width: 100%;
   line-height: 1;
 }
-.speed-val { display: inline-flex; align-items: baseline; gap: 5px; }
+.speed-val { display: inline-flex; align-items: baseline; gap: 6px; }
 .speed-num {
   font-family: 'Barlow Condensed', 'Roboto Condensed', 'Liberation Sans', 'Noto Sans CJK KR', system-ui, sans-serif;
-  font-size: clamp(30px, min(9vh, 4vw), 58px);
+  font-size: clamp(34px, min(10vh, 5vw), 68px);
   font-weight: 600; letter-spacing: -0.015em; color: var(--text);
-  font-variant-numeric: tabular-nums; min-width: 1.3em; text-align: right;
+  font-variant-numeric: tabular-nums; min-width: 1.35em; text-align: right;
 }
 .speed-unit {
-  font-size: clamp(11px, min(2.7vh, 1.2vw), 17px); font-weight: 600; color: var(--quiet);
+  font-size: clamp(12px, min(3vh, 1.4vw), 19px); font-weight: 600; color: var(--quiet);
 }
 .speed-tag {
   display: inline-flex; align-items: center; gap: 5px;
-  font-size: clamp(9.5px, min(2.1vh, 0.95vw), 12px); font-weight: 700; letter-spacing: .07em;
+  font-size: clamp(10.5px, min(2.4vh, 1.1vw), 14px); font-weight: 700; letter-spacing: .07em;
   color: var(--quiet);
 }
-.speed-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex: none; }
+.speed-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
 .speed.live .speed-dot { background: var(--accent); }
 .speed.live .speed-tag { color: var(--text); }
 
@@ -500,6 +500,13 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
   .clock-hm { font-size: clamp(84px, min(28vh, 12.7vw), 220px); }
   .clock-sec { font-size: clamp(26px, min(8.4vh, 3.8vw), 66px); margin-left: clamp(4px, 0.45vw, 8px); }
   .dateline { margin-top: clamp(18px, 5.2vh, 36px); font-size: clamp(18px, min(6.15vh, 2.75vw), 40px); line-height: 1.3; }
+  /* 속도계 확대(1200×540 기준 약 59px) — 시계·날짜 아래, 하단 버튼과 겹치지 않게 여백 유지 */
+  .speed { margin-top: clamp(10px, 2.4vh, 22px); padding: clamp(8px, 1.8vh, 16px) clamp(14px, 1.6vw, 26px); gap: 6px 14px; border-radius: 12px; }
+  .speed-val { gap: 6px; }
+  .speed-num { font-size: clamp(42px, min(11vh, 5.2vw), 78px); }
+  .speed-unit { font-size: clamp(13px, min(3.2vh, 1.5vw), 22px); }
+  .speed-tag { font-size: clamp(11px, min(2.5vh, 1.15vw), 15px); gap: 5px; }
+  .speed-dot { width: 7px; height: 7px; }
 
   .wx-main { margin-top: clamp(6px, 2.2vh, 20px); gap: clamp(8px, 1.2vw, 18px); }
   .wx-ic { width: clamp(46px, 11vh, 64px); height: clamp(46px, 11vh, 64px); }
@@ -519,11 +526,13 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
   .clock-hm { font-size: clamp(44px, min(31.5vh, 11vw), 150px); }
   .clock-sec { font-size: clamp(16px, min(9.5vh, 3.3vw), 45px); }
   .dateline { margin-top: clamp(10px, 5.3vh, 26px); font-size: clamp(14px, min(6.4vh, 2.45vw), 30px); line-height: 1.28; gap: 0 0.35em; }
-  .speed { margin-top: clamp(6px, 1.8vh, 14px); padding: clamp(4px, 1vh, 8px) clamp(8px, 1vw, 14px); gap: 4px 8px; border-radius: 9px; }
-  .speed-num { font-size: clamp(24px, min(9.4vh, 4vw), 40px); }
-  .speed-unit { font-size: clamp(10px, min(2.7vh, 1.15vw), 13px); }
-  .speed-tag { font-size: clamp(9px, min(2.1vh, 0.9vw), 11px); gap: 4px; }
-  .speed-dot { width: 5px; height: 5px; }
+  /* 속도계 확대(1200×432 기준 약 48px) */
+  .speed { margin-top: clamp(7px, 2vh, 14px); padding: clamp(5px, 1.5vh, 10px) clamp(10px, 1.15vw, 18px); gap: 5px 10px; border-radius: 10px; }
+  .speed-val { gap: 5px; }
+  .speed-num { font-size: clamp(30px, min(11.2vh, 5.2vw), 58px); }
+  .speed-unit { font-size: clamp(11px, min(3vh, 1.3vw), 16px); }
+  .speed-tag { font-size: clamp(9.5px, min(2.4vh, 1vw), 13px); gap: 4px; }
+  .speed-dot { width: 6px; height: 6px; }
 
   .wx-main { margin-top: 2px; gap: 8px; }
   .wx-ic { width: clamp(34px, 10vh, 56px); height: clamp(34px, 10vh, 56px); }
@@ -534,6 +543,18 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
   .wx-metrics { margin-top: auto; padding-top: 4px; gap: 3px 8px; }
   .wx-metric dt { font-size: 10px; margin-bottom: 0; }
   .wx-metric dd { font-size: clamp(11.5px, min(2.9vh, 1.3vw), 16px); }
+}
+
+/* very short landscape phone (e.g. 800×360) — 속도계 숫자 약 45px, 넘침 없이 */
+@media (min-width: 680px) and (orientation: landscape) and (max-height: 430px) {
+  /* 커진 속도계가 들어갈 자리를 날짜 아래 여백에서 확보 */
+  .dateline { margin-top: clamp(4px, 2.4vh, 10px); }
+  .speed { margin-top: clamp(5px, 1.9vh, 10px); padding: clamp(4px, 1.4vh, 8px) clamp(9px, 1.05vw, 14px); gap: 4px 9px; border-radius: 9px; }
+  .speed-val { gap: 4px; }
+  .speed-num { font-size: clamp(28px, min(12.8vh, 5.6vw), 54px); }
+  .speed-unit { font-size: clamp(11px, min(3.1vh, 1.3vw), 15px); }
+  .speed-tag { font-size: clamp(9.5px, min(2.3vh, 0.95vw), 12px); gap: 4px; }
+  .speed-dot { width: 6px; height: 6px; }
 }
 </style>
 </head>
@@ -1544,28 +1565,71 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
   var speedNum = document.getElementById('speedNum');
   var speedWatchId = null;
   var speedShown = null;   /* 현재 화면에 보이는 값(정수 km/h) 또는 null(--) */
-  function setSpeed(v) {
+  var speedSrc = '';       /* 마지막 수신 출처: 'gps'(기기 제공 speed) | 'calc'(좌표 거리/시간 계산) | '' */
+  var prevPos = null;      /* 직전 GPS 좌표 {lat, lng, ts} — speed 미제공 시 거리/시간 계산용 */
+  function setSpeed(v, src) {
     speedShown = v;
+    if (v === null) speedSrc = '';
+    else if (src) speedSrc = src;
     if (speedNum) speedNum.textContent = (v === null) ? '--' : String(v);
-    if (speedBox) speedBox.classList.toggle('live', v !== null);
+    if (speedBox) {
+      /* 위치 수신 성공(정차 0 포함) = 초록 점(.live), 첫 수신 전·권한 오류 = 회색 점 */
+      speedBox.classList.toggle('live', v !== null);
+      /* 디버그·확인용 내부 상태(화면 UI 는 '62 km/h · GPS' 그대로) */
+      var state = (v === null) ? 'waiting' : ((v === 0 ? 'stopped' : 'moving') + ':' + (speedSrc || 'gps'));
+      speedBox.setAttribute('title', 'GPS 속도계 · ' + state);
+      speedBox.setAttribute('data-source', v === null ? '' : (speedSrc || ''));
+    }
+  }
+  function toRad(deg) { return deg * Math.PI / 180; }
+  function haversineM(lat1, lng1, lat2, lng2) {
+    var R = 6371000;   /* 지구 반지름 m */
+    var dLat = toRad(lat2 - lat1), dLng = toRad(lng2 - lng1);
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+            Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
   function onSpeedPos(pos) {
     var c = pos && pos.coords;
     if (!c) return;
     var acc = Number(c.accuracy);
-    /* 정확도가 60m 보다 나쁘면 값이 튀지 않게 보호: 이전 값 유지, 없으면 -- */
-    if (isFinite(acc) && acc > 60) {
+    /* 정확도가 150m 보다 나쁘면 값이 튀지 않게 보호: 이전 값 유지, 없으면 -- */
+    if (isFinite(acc) && acc > 150) {
       if (speedShown === null) setSpeed(null);
       return;
     }
+    var lat = Number(c.latitude), lng = Number(c.longitude);
+    var ts = Number(pos.timestamp);
+    if (!isFinite(ts)) ts = Date.now();
+    var cur = (isFinite(lat) && isFinite(lng)) ? { lat: lat, lng: lng, ts: ts } : null;
+
+    /* 1순위: 기기·브라우저가 제공한 speed (m/s → km/h) */
     var raw = c.speed;
-    if (raw === null || raw === undefined || !isFinite(Number(raw))) {
-      setSpeed(null);   /* speed 미제공(신호 대기·실내) → -- */
+    var rawNum = (raw === null || raw === undefined || raw === '') ? NaN : Number(raw);
+    if (isFinite(rawNum) && rawNum >= 0) {
+      if (cur) prevPos = cur;
+      var kmh = rawNum * 3.6;
+      if (kmh < 3) kmh = 0;   /* 저속 노이즈 필터: 3km/h 미만은 0 */
+      setSpeed(Math.round(kmh), 'gps');
       return;
     }
-    var kmh = Number(raw) * 3.6;   /* m/s → km/h */
-    if (kmh < 3) kmh = 0;          /* 저속 노이즈 필터: 3km/h 미만은 0 */
-    setSpeed(Math.round(kmh));
+
+    /* 2순위(백업): speed 가 null/NaN 이면 직전 좌표와의 Haversine 거리(m) ÷ 시간(s) × 3.6 */
+    if (!cur) { setSpeed(null); return; }
+    if (!prevPos) { prevPos = cur; return; }   /* 첫 수신: 기준점만 잡고 보류 */
+    var dt = (cur.ts - prevPos.ts) / 1000;
+    if (!(dt >= 0.8 && dt <= 15)) {
+      /* 너무 짧은 간격은 기준점을 유지해 다음 수신과 누적, 너무 오래된 기준점은 새 좌표로 교체 */
+      if (!(dt >= 0 && dt < 0.8)) prevPos = cur;
+      return;
+    }
+    var dist = haversineM(prevPos.lat, prevPos.lng, cur.lat, cur.lng);
+    prevPos = cur;
+    var calc = dist / dt * 3.6;
+    if (calc > 200) return;    /* 이상치(튀는 값) 버림: 이전 값 유지 */
+    if (calc < 3) calc = 0;    /* 저속 노이즈 필터: 3km/h 미만은 0 */
+    setSpeed(Math.round(calc), 'calc');
   }
   function onSpeedErr() {
     /* 권한 거부·위치 미지원 등 — 팝업 없이 조용히 -- */
