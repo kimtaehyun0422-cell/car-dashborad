@@ -1,5 +1,5 @@
 /* 인천 효성동 대시보드 서비스 워커 — 같은 출처의 앱 파일만 캐시 (stale-while-revalidate) */
-var CACHE = 'ttd-v1';
+var CACHE = 'ttd-v2';
 var ASSETS = [
   './',
   './index.html',

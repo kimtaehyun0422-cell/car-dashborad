@@ -11,7 +11,8 @@
   var WD = ['일', '월', '화', '수', '목', '금', '토'];
   var DEFAULT_LOC = { name: '인천 효성동', lat: 37.5305, lon: 126.7068 };
   var ICS_HORIZON_DAYS = 180;
-  var YT_DEFAULT = { kind: 'playlist', listId: 'PL6NdkXsPL07LBOz-XhgCJJGlI4jarMKzp', videoId: null, raw: '', title: 'Study Sessions', author: 'Lofi Girl' };
+  var YT_DEFAULT = { kind: 'playlist', listId: 'PLoreIZ_Gr_Bm1dIcmVeGutbVfOxkY-nky', videoId: null, raw: '', title: 'Lofi Study', author: 'Lofi Study' };
+  var YT_OLD_DEFAULT_LIST = 'PL6NdkXsPL07LBOz-XhgCJJGlI4jarMKzp'; // 예전 기본값(1시간 통짜 믹스 모음) → 새 기본값으로 자동 이전
   var WEATHER_REFRESH_MS = 15 * 60 * 1000;
   var ICS_REFRESH_MS = 55 * 60 * 1000;
 
@@ -74,18 +75,15 @@
     { date: '2027-01-02', title: '차용증 접수' },
     { date: '2027-02-15', title: '오키나와 여행' }
   ];
-  var SEED_TODOS = [
-    { text: '비타민 챙겨먹기', done: true },
-    { text: '분리수거하기', done: false }
-  ];
-
   var storedTheme = store.get('theme', 'auto');
   var storedEvents = store.get('events', undefined);
-  var storedTodos = store.get('todos', undefined);
   var storedYt = store.get('yt', null);
   var storedIcsUrl = store.get('icsUrl', '');
   var storedIcsCache = store.get('icsCache', null);
   var storedGpsPlace = store.get('gpsPlace', null);
+
+  var ytInitial = (storedYt && typeof storedYt === 'object' && (storedYt.listId || storedYt.videoId)) ? storedYt : Object.assign({}, YT_DEFAULT);
+  if (ytInitial.kind === 'playlist' && ytInitial.listId === YT_OLD_DEFAULT_LIST && !ytInitial.raw) ytInitial = Object.assign({}, YT_DEFAULT);
 
   var state = {
     themePref: (storedTheme === 'day' || storedTheme === 'night') ? storedTheme : 'auto',
@@ -100,10 +98,7 @@
     manualEvents: Array.isArray(storedEvents)
       ? storedEvents.filter(function (e) { return e && typeof e.date === 'string' && typeof e.title === 'string'; }).map(function (e) { return { id: e.id || uid(), date: e.date, title: e.title }; })
       : SEED_EVENTS.map(function (e) { return { id: uid(), date: e.date, title: e.title }; }),
-    todos: Array.isArray(storedTodos)
-      ? storedTodos.filter(function (t) { return t && typeof t.text === 'string'; }).map(function (t) { return { id: t.id || uid(), text: t.text, done: !!t.done }; })
-      : SEED_TODOS.map(function (t) { return { id: uid(), text: t.text, done: t.done }; }),
-    yt: (storedYt && typeof storedYt === 'object' && (storedYt.listId || storedYt.videoId)) ? storedYt : Object.assign({}, YT_DEFAULT),
+    yt: ytInitial,
     icsUrl: typeof storedIcsUrl === 'string' ? storedIcsUrl : '',
     icsCache: null,
     icsAt: 0,
@@ -113,7 +108,6 @@
     weatherErr: false
   };
   if (!Array.isArray(storedEvents)) store.set('events', state.manualEvents);
-  if (!Array.isArray(storedTodos)) store.set('todos', state.todos);
   if (state.icsUrl && storedIcsCache && storedIcsCache.url === state.icsUrl && Array.isArray(storedIcsCache.events)) {
     state.icsCache = storedIcsCache;
     state.icsAt = +storedIcsCache.fetchedAt || 0;
@@ -122,12 +116,11 @@
 
   // DOM 참조
   var el = {
-    clockTime: $('clockTime'), clockSec: $('clockSec'), clockAmpm: $('clockAmpm'), date: $('date'),
+    clock: $('clock'), clockTime: $('clockTime'), clockSec: $('clockSec'), clockAmpm: $('clockAmpm'), date: $('date'),
     weatherPill: $('weatherPill'), wLoc: $('wLoc'), wIcon: $('wIcon'), wLabel: $('wLabel'), wTemp: $('wTemp'), weatherSub: $('weatherSub'),
     dim: $('dim'), toast: $('toast'),
-    evList: $('evList'), icsCardNote: $('icsCardNote'), addEventBtn: $('addEventBtn'),
-    todoList: $('todoList'), todoForm: $('todoForm'), todoInput: $('todoInput'), clearDoneBtn: $('clearDoneBtn'),
-    albumArt: $('albumArt'), trackTitle: $('trackTitle'), trackArtist: $('trackArtist'), trackTime: $('trackTime'),
+    scheduleCard: $('scheduleCard'), evList: $('evList'), icsCardNote: $('icsCardNote'), addEventBtn: $('addEventBtn'),
+    albumBox: $('albumBox'), albumArt: $('albumArt'), trackTitle: $('trackTitle'), trackArtist: $('trackArtist'), trackTime: $('trackTime'),
     prevBtn: $('prevBtn'), playBtn: $('playBtn'), nextBtn: $('nextBtn'),
     trackBar: $('trackBar'), trackFill: $('trackFill'), trackKnob: $('trackKnob'), musicStatus: $('musicStatus'),
     wakeBtn: $('wakeBtn'), fsBtn: $('fsBtn'), settingsBtn: $('settingsBtn'),
@@ -205,6 +198,25 @@
     b.addEventListener('click', function () { setThemePref(b.getAttribute('data-theme-pref')); });
   });
 
+  function openAndroidApp(kind) {
+    var intents = {
+      ytmusic: 'intent://music.youtube.com/#Intent;scheme=https;package=com.google.android.apps.youtube.music;S.browser_fallback_url=https%3A%2F%2Fmusic.youtube.com%2F;end',
+      calendar: 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.samsung.android.calendar;S.browser_fallback_url=https%3A%2F%2Fcalendar.google.com%2F;end',
+      weather: 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.sec.android.daemonapp;S.browser_fallback_url=https%3A%2F%2Fweather.naver.com%2F;end'
+    };
+    var fallbacks = {
+      ytmusic: 'https://music.youtube.com/',
+      calendar: 'https://calendar.google.com/',
+      weather: 'https://weather.naver.com/'
+    };
+    if (!intents[kind]) return;
+    if (/Android/i.test(navigator.userAgent || '')) {
+      try { window.location.href = intents[kind]; return; } catch (e) {}
+    }
+    // 안드로이드가 아니면 같은 서비스의 웹 페이지를 새 창으로 열어요
+    try { window.open(fallbacks[kind], '_blank', 'noopener'); } catch (e) {}
+  }
+
   function renderClock(p) {
     var hStr, ampm = '';
     if (state.is24) {
@@ -214,6 +226,7 @@
       hStr = String(h12);
       ampm = p.h < 12 ? 'AM' : 'PM';
     }
+    el.clock.classList.toggle('has-secs', !!state.showSecs);
     el.clockTime.textContent = hStr + ':' + pad2(p.mi);
     if (state.showSecs) { el.clockSec.textContent = ':' + pad2(p.s); el.clockSec.hidden = false; }
     else el.clockSec.hidden = true;
@@ -293,10 +306,10 @@
         tip.push('PM10 ' + Math.round(aq.pm10) + ' ㎍/㎥ (' + (aq.la || '-') + ') · PM2.5 ' + Math.round(aq.pm25) + ' ㎍/㎥ (' + (aq.lb || '-') + ')');
       }
       if (state.weatherAt) tip.push('업데이트 ' + fmtHM(state.weatherAt));
-      el.weatherPill.title = tip.join('\n') + '\n(눌러서 새로고침)';
+      el.weatherPill.title = tip.join('\n') + '\n(눌러서 삼성 날씨 앱 열기)';
     } else if (state.weatherErr) {
       el.wIcon.textContent = '🌫️'; el.wLabel.textContent = '날씨 정보 없음'; el.wTemp.textContent = '';
-      el.weatherSub.textContent = '날씨를 불러오지 못했어요 · 날씨를 눌러 다시 시도';
+      el.weatherSub.textContent = '날씨를 불러오지 못했어요 · 잠시 후 자동으로 다시 시도해요';
     } else {
       el.wIcon.textContent = '⏳'; el.wLabel.textContent = '날씨 불러오는 중'; el.wTemp.textContent = '';
       el.weatherSub.textContent = '최저 · 최고 · 미세먼지 불러오는 중…';
@@ -362,7 +375,7 @@
     });
   }
 
-  el.weatherPill.addEventListener('click', function () { refreshWeather(true); });
+  el.weatherPill.addEventListener('click', function () { openAndroidApp('weather'); });
 
   // GPS · 역지오코딩
   var gpsBusy = false;
@@ -791,6 +804,12 @@
     }
   }
 
+  // 일정 카드: 제목·빈 영역을 누르면 삼성 캘린더 앱 열기 (일정 행 수정과 + 추가 버튼은 제외)
+  el.scheduleCard.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('button, a, .ev-row, .head-actions')) return;
+    openAndroidApp('calendar');
+  });
+
   // 일정 추가/수정 모달
   var editingId = null;
   function openEventModal(ev) {
@@ -935,79 +954,6 @@
   }
 
   // ------------------------------------------------------------------
-  // 할 일
-  // ------------------------------------------------------------------
-  var CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.4 4.4L19 7.4"/></svg>';
-  var X_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-
-  function saveTodos() { store.set('todos', state.todos); }
-  function renderTodos() {
-    el.todoList.textContent = '';
-    if (!state.todos.length) {
-      var empty = document.createElement('div');
-      empty.className = 'empty-note';
-      empty.textContent = '오늘 할 일을 아래에 적어 보세요';
-      el.todoList.appendChild(empty);
-    } else {
-      var frag = document.createDocumentFragment();
-      state.todos.forEach(function (t) {
-        var row = document.createElement('div');
-        row.className = 'todo' + (t.done ? ' done' : '');
-        var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'check';
-        btn.setAttribute('aria-label', t.done ? '완료 취소' : '완료');
-        btn.setAttribute('aria-pressed', t.done ? 'true' : 'false');
-        btn.innerHTML = CHECK_SVG;
-        var span = document.createElement('span');
-        span.className = 'todo-text';
-        span.textContent = t.text;
-        span.title = '눌러서 완료/취소';
-        var del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'todo-del';
-        del.setAttribute('aria-label', '할 일 삭제');
-        del.title = '삭제';
-        del.innerHTML = X_SVG;
-        btn.addEventListener('click', function () { toggleTodo(t.id); });
-        span.addEventListener('click', function () { toggleTodo(t.id); });
-        del.addEventListener('click', function (e) { e.stopPropagation(); deleteTodo(t.id); });
-        row.appendChild(btn); row.appendChild(span); row.appendChild(del);
-        frag.appendChild(row);
-      });
-      el.todoList.appendChild(frag);
-    }
-    var doneCount = state.todos.filter(function (t) { return t.done; }).length;
-    el.clearDoneBtn.hidden = doneCount === 0;
-    el.clearDoneBtn.textContent = '완료 ' + doneCount + '개 정리';
-  }
-  function toggleTodo(id) {
-    for (var i = 0; i < state.todos.length; i++) {
-      if (state.todos[i].id === id) { state.todos[i].done = !state.todos[i].done; break; }
-    }
-    saveTodos(); renderTodos();
-  }
-  function deleteTodo(id) {
-    state.todos = state.todos.filter(function (t) { return t.id !== id; });
-    saveTodos(); renderTodos();
-  }
-  el.todoForm.addEventListener('submit', function (e) {
-    e.preventDefault();
-    var text = el.todoInput.value.replace(/\s+/g, ' ').trim();
-    if (!text) { try { el.todoInput.focus(); } catch (err) {} return; }
-    state.todos.push({ id: uid(), text: text.slice(0, 80), done: false });
-    saveTodos(); renderTodos();
-    el.todoInput.value = '';
-    try { el.todoInput.focus(); } catch (err) {}
-  });
-  el.clearDoneBtn.addEventListener('click', function () {
-    var before = state.todos.length;
-    state.todos = state.todos.filter(function (t) { return !t.done; });
-    saveTodos(); renderTodos();
-    toast('완료한 할 일 ' + (before - state.todos.length) + '개를 정리했어요');
-  });
-
-  // ------------------------------------------------------------------
   // 유튜브 뮤직 (YouTube IFrame Player API)
   // ------------------------------------------------------------------
   var ytPlayer = null, ytReady = false, ytApiPromise = null, ytApiFailed = false;
@@ -1120,6 +1066,7 @@
           events: {
             onReady: function () {
               ytReady = true;
+              try { ytPlayer.setLoop(true); } catch (e) {} // 재생목록 끝까지 가면 처음부터 다시 반복
               cueSource(state.yt);
               if (pendingPlay) { pendingPlay = false; try { ytPlayer.playVideo(); } catch (e) {} }
             },
@@ -1153,11 +1100,30 @@
       el.playBtn.classList.remove('playing');
       syncTrackMeta(true);
     } else if (st === 0) {
-      // 한 곡이 끝나면 다음 곡(재생목록) 또는 처음부터 반복
-      var pl = null;
-      try { pl = ytPlayer.getPlaylist ? ytPlayer.getPlaylist() : null; } catch (e) {}
-      if (pl && pl.length > 1) { try { ytPlayer.nextVideo(); ytPlayer.playVideo(); } catch (e) {} }
-      else { try { ytPlayer.seekTo(0, true); ytPlayer.playVideo(); } catch (e) {} }
+      // 한 곡이 끝나면 항상 다음 곡으로 넘어가요 (재생목록은 끝나면 처음으로 반복)
+      var endedId = null;
+      try { var ed = ytPlayer.getVideoData ? ytPlayer.getVideoData() : null; endedId = ed ? ed.video_id : null; } catch (e) {}
+      setTimeout(function () {
+        if (!ytPlayer || !ytReady) return;
+        try {
+          var nowState = ytPlayer.getPlayerState ? ytPlayer.getPlayerState() : -1;
+          if (nowState === 1 || nowState === 3) return; // 이미 다음 곡이 재생 중이면 그대로 둬요
+          var nv = ytPlayer.getVideoData ? ytPlayer.getVideoData() : null;
+          if (endedId && nv && nv.video_id && nv.video_id !== endedId) return;
+          var pl = null;
+          try { pl = ytPlayer.getPlaylist ? ytPlayer.getPlaylist() : null; } catch (e) {}
+          if (ytHasList() && pl && pl.length > 1) {
+            ytPlayer.nextVideo();
+            ytPlayer.playVideo();
+          } else if (ytHasList()) {
+            ytPlayer.loadPlaylist({ list: state.yt.listId, listType: 'playlist', index: 0 });
+            ytPlayer.playVideo();
+          } else {
+            ytPlayer.seekTo(0, true);
+            ytPlayer.playVideo();
+          }
+        } catch (e) {}
+      }, 500);
     }
   }
   function onYtError(ev) {
@@ -1180,7 +1146,7 @@
       ytErrShown = false;
       el.trackTitle.textContent = data.title || 'YouTube';
       el.trackTitle.title = data.title || '';
-      var authorFallback = (state.yt && state.yt.kind === 'playlist' && !state.yt.raw) ? 'Lofi Girl' : 'YouTube';
+      var authorFallback = (state.yt && state.yt.kind === 'playlist' && !state.yt.raw) ? 'Lofi Study' : 'YouTube';
       el.trackArtist.textContent = data.author || authorFallback;
       setAlbumArt(data.video_id);
     }
@@ -1221,7 +1187,8 @@
   }
   function applyYtSource() {
     resetTrackUi();
-    setMusicStatus('▶ 눌러서 재생 · 첫 터치가 필요해요', '');
+    if (state.yt.kind === 'video' && !state.yt.listId) setMusicStatus('영상 1개 모드 · ▶를 누르면 이 곡이 반복돼요', '');
+    else setMusicStatus('▶ 눌러서 재생 · 첫 터치가 필요해요', '');
     updateNavButtons();
     if (ytPlayer && ytReady) cueSource(state.yt);
     else if (ytApiFailed) { ytApiFailed = false; ytApiPromise = null; initYtPlayer(); }
@@ -1314,13 +1281,20 @@
     } catch (err) {}
   });
 
+  // 뮤직 카드: 앨범 아트나 곡 제목·아티스트를 누르면 유튜브 뮤직 앱 열기 (재생 버튼·진행바 제외)
+  el.albumBox.addEventListener('click', function () { openAndroidApp('ytmusic'); });
+  el.trackTitle.addEventListener('click', function () { openAndroidApp('ytmusic'); });
+  el.trackArtist.addEventListener('click', function () { openAndroidApp('ytmusic'); });
+  var musicArrow = document.querySelector('.p-top .tap-arrow');
+  if (musicArrow) musicArrow.addEventListener('click', function () { openAndroidApp('ytmusic'); });
+
   // YT 설정 UI
   function renderYtSettingsStatus(text, cls) {
     el.ytStatus.className = 'status-line' + (cls ? ' ' + cls : '');
     if (text) { el.ytStatus.textContent = text; return; }
-    if (state.yt.kind === 'playlist') el.ytStatus.textContent = '기본 재생목록: Lofi Girl · Study Sessions (로파이 공부 음악)';
+    if (state.yt.kind === 'playlist') el.ytStatus.textContent = '기본 재생목록: Lofi Study 곡 모음 (여러 곡 · 곡이 끝나면 다음 곡으로 자동 재생)';
     else if (state.yt.listId) el.ytStatus.textContent = '영상 1개 + 재생목록 연결됨 · 다음 곡을 누르면 재생목록으로 이어져요';
-    else el.ytStatus.textContent = '영상 1개 모드 · 이전/다음 곡 버튼은 재생목록이 있을 때만 켜져요';
+    else el.ytStatus.textContent = '영상 1개 모드 · 이 곡만 반복 재생돼요 · 여러 곡은 재생목록 주소를 넣어 주세요';
   }
 
   // ------------------------------------------------------------------
@@ -1536,8 +1510,13 @@
     state.yt = { kind: parsed.kind, listId: parsed.listId || null, videoId: parsed.videoId || null, raw: el.ytInput.value.trim() };
     store.set('yt', state.yt);
     applyYtSource();
-    renderYtSettingsStatus('적용됐어요 · 대시보드 카드의 ▶를 눌러 재생해 보세요', 'ok');
-    toast('유튜브 소스를 적용했어요 · ▶를 눌러 재생');
+    if (parsed.kind === 'video' && !parsed.listId) {
+      renderYtSettingsStatus('영상 1개만 재생돼요 · 여러 곡을 들으려면 재생목록(playlist?list=…) 주소를 넣어 주세요', 'ok');
+      toast('영상 1개 모드 · 여러 곡은 재생목록 주소를 넣어 주세요');
+    } else {
+      renderYtSettingsStatus('적용됐어요 · 대시보드 카드의 ▶를 눌러 재생해 보세요', 'ok');
+      toast('유튜브 소스를 적용했어요 · ▶를 눌러 재생');
+    }
   });
   el.btnYtReset.addEventListener('click', function () {
     state.yt = Object.assign({}, YT_DEFAULT);
@@ -1615,7 +1594,6 @@
     tick();
     setInterval(tick, 200);
 
-    renderTodos();
     initWeather();
     initIcs();
 
