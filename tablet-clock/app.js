@@ -1748,9 +1748,26 @@
 
   function initSw() {
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+      var reloading = false;
+      var hadController = !!navigator.serviceWorker.controller;
+      // 새 sw.js가 활성화(skipWaiting + clients.claim)되면 태블릿 PWA를 새 버전으로 자동 새로고침
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!hadController) { hadController = true; return; } // 첫 설치/최초 활성화 때는 새로고침 불필요
+        if (reloading) return;
+        reloading = true;
+        location.reload();
+      });
       window.addEventListener('load', function () {
         setTimeout(function () {
-          navigator.serviceWorker.register('./sw.js').catch(function () {});
+          navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(function (reg) {
+            function checkUpdate() {
+              if (document.visibilityState !== 'visible') return;
+              reg.update().catch(function () {});
+            }
+            checkUpdate();
+            setInterval(checkUpdate, 30 * 60 * 1000);
+            document.addEventListener('visibilitychange', checkUpdate);
+          }).catch(function () {});
         }, 800);
       });
     }
