@@ -1,0 +1,1633 @@
+/* 인천 효성동 태블릿 대시보드 — app.js */
+(function () {
+  'use strict';
+
+  // ------------------------------------------------------------------
+  // 기본 상수 · 유틸
+  // ------------------------------------------------------------------
+  var NS = 'ttd_v1_';
+  var DAY_MS = 86400000;
+  var KST_OFFSET = 9 * 3600000;
+  var WD = ['일', '월', '화', '수', '목', '금', '토'];
+  var DEFAULT_LOC = { name: '인천 효성동', lat: 37.5305, lon: 126.7068 };
+  var ICS_HORIZON_DAYS = 180;
+  var YT_DEFAULT = { kind: 'playlist', listId: 'PL6NdkXsPL07LBOz-XhgCJJGlI4jarMKzp', videoId: null, raw: '', title: 'Study Sessions', author: 'Lofi Girl' };
+  var WEATHER_REFRESH_MS = 15 * 60 * 1000;
+  var ICS_REFRESH_MS = 55 * 60 * 1000;
+
+  function $(id) { return document.getElementById(id); }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function clamp(n, lo, hi, fb) { n = Number(n); if (!isFinite(n)) return fb; return Math.min(hi, Math.max(lo, n)); }
+  function hourVal(v, fb) { v = parseInt(v, 10); return (isFinite(v) && v >= 0 && v <= 23) ? v : fb; }
+
+  var store = {
+    get: function (key, fallback) {
+      try {
+        var raw = localStorage.getItem(NS + key);
+        return raw == null ? fallback : JSON.parse(raw);
+      } catch (e) { return fallback; }
+    },
+    set: function (key, val) {
+      try { localStorage.setItem(NS + key, JSON.stringify(val)); return true; }
+      catch (e) { return false; }
+    },
+    del: function (key) { try { localStorage.removeItem(NS + key); } catch (e) {} }
+  };
+
+  // 서울 시간대 기준 날짜/시간 조각
+  var seoulFmt = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  });
+  var hmFmt = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+  function seoulParts(d) {
+    d = d || new Date();
+    var o = {};
+    var arr = seoulFmt.formatToParts(d);
+    for (var i = 0; i < arr.length; i++) o[arr[i].type] = arr[i].value;
+    return { y: +o.year, mo: +o.month, d: +o.day, h: (+o.hour) % 24, mi: +o.minute, s: +o.second };
+  }
+  function dateKeyOf(y, mo, d) { return y + '-' + pad2(mo) + '-' + pad2(d); }
+  function partsKey(p) { return dateKeyOf(p.y, p.mo, p.d); }
+  function todayKey() { return partsKey(seoulParts()); }
+  function fmtHM(ms) { try { return hmFmt.format(new Date(ms)); } catch (e) { return ''; } }
+  function daysBetweenKeys(a, b) {
+    var A = a.split('-'), B = b.split('-');
+    return Math.round((Date.UTC(+B[0], +B[1] - 1, +B[2]) - Date.UTC(+A[0], +A[1] - 1, +A[2])) / DAY_MS);
+  }
+  function dLabel(n) { return n === 0 ? 'D-DAY' : (n > 0 ? 'D-' + n : 'D+' + (-n)); }
+  function koreanDateShort(key) {
+    var s = key.split('-');
+    var y = +s[0], m = +s[1], d = +s[2];
+    return y + '.' + pad2(m) + '.' + pad2(d) + ' (' + WD[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] + ')';
+  }
+  function normTitle(t) { return String(t || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
+  function escHtml(s) { return String(s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
+
+  // ------------------------------------------------------------------
+  // 상태
+  // ------------------------------------------------------------------
+  var SEED_EVENTS = [
+    { date: '2027-01-01', title: 'AI 오피스 리셋' },
+    { date: '2027-01-02', title: '차용증 접수' },
+    { date: '2027-02-15', title: '오키나와 여행' }
+  ];
+  var SEED_TODOS = [
+    { text: '비타민 챙겨먹기', done: true },
+    { text: '분리수거하기', done: false }
+  ];
+
+  var storedTheme = store.get('theme', 'auto');
+  var storedEvents = store.get('events', undefined);
+  var storedTodos = store.get('todos', undefined);
+  var storedYt = store.get('yt', null);
+  var storedIcsUrl = store.get('icsUrl', '');
+  var storedIcsCache = store.get('icsCache', null);
+  var storedGpsPlace = store.get('gpsPlace', null);
+
+  var state = {
+    themePref: (storedTheme === 'day' || storedTheme === 'night') ? storedTheme : 'auto',
+    is24: !!store.get('is24', false),
+    showSecs: !!store.get('secs', false),
+    dayStart: hourVal(store.get('dayStart', 6), 6),
+    nightStart: hourVal(store.get('nightStart', 18), 18),
+    brightness: clamp(store.get('brightness', 70), 30, 100, 70),
+    wakePref: store.get('wake', true) !== false,
+    locMode: store.get('locMode', 'fixed') === 'gps' ? 'gps' : 'fixed',
+    gpsPlace: (storedGpsPlace && typeof storedGpsPlace.lat === 'number' && typeof storedGpsPlace.lon === 'number' && typeof storedGpsPlace.name === 'string') ? storedGpsPlace : null,
+    manualEvents: Array.isArray(storedEvents)
+      ? storedEvents.filter(function (e) { return e && typeof e.date === 'string' && typeof e.title === 'string'; }).map(function (e) { return { id: e.id || uid(), date: e.date, title: e.title }; })
+      : SEED_EVENTS.map(function (e) { return { id: uid(), date: e.date, title: e.title }; }),
+    todos: Array.isArray(storedTodos)
+      ? storedTodos.filter(function (t) { return t && typeof t.text === 'string'; }).map(function (t) { return { id: t.id || uid(), text: t.text, done: !!t.done }; })
+      : SEED_TODOS.map(function (t) { return { id: uid(), text: t.text, done: t.done }; }),
+    yt: (storedYt && typeof storedYt === 'object' && (storedYt.listId || storedYt.videoId)) ? storedYt : Object.assign({}, YT_DEFAULT),
+    icsUrl: typeof storedIcsUrl === 'string' ? storedIcsUrl : '',
+    icsCache: null,
+    icsAt: 0,
+    icsStatus: { state: 'idle', message: '' },
+    weather: null,
+    weatherAt: 0,
+    weatherErr: false
+  };
+  if (!Array.isArray(storedEvents)) store.set('events', state.manualEvents);
+  if (!Array.isArray(storedTodos)) store.set('todos', state.todos);
+  if (state.icsUrl && storedIcsCache && storedIcsCache.url === state.icsUrl && Array.isArray(storedIcsCache.events)) {
+    state.icsCache = storedIcsCache;
+    state.icsAt = +storedIcsCache.fetchedAt || 0;
+    state.icsStatus = { state: 'ok', message: '' };
+  }
+
+  // DOM 참조
+  var el = {
+    clockTime: $('clockTime'), clockSec: $('clockSec'), clockAmpm: $('clockAmpm'), date: $('date'),
+    weatherPill: $('weatherPill'), wLoc: $('wLoc'), wIcon: $('wIcon'), wLabel: $('wLabel'), wTemp: $('wTemp'), weatherSub: $('weatherSub'),
+    dim: $('dim'), toast: $('toast'),
+    evList: $('evList'), icsCardNote: $('icsCardNote'), addEventBtn: $('addEventBtn'),
+    todoList: $('todoList'), todoForm: $('todoForm'), todoInput: $('todoInput'), clearDoneBtn: $('clearDoneBtn'),
+    albumArt: $('albumArt'), trackTitle: $('trackTitle'), trackArtist: $('trackArtist'), trackTime: $('trackTime'),
+    prevBtn: $('prevBtn'), playBtn: $('playBtn'), nextBtn: $('nextBtn'),
+    trackBar: $('trackBar'), trackFill: $('trackFill'), trackKnob: $('trackKnob'), musicStatus: $('musicStatus'),
+    wakeBtn: $('wakeBtn'), fsBtn: $('fsBtn'), settingsBtn: $('settingsBtn'),
+    eventModal: $('eventModal'), evModalTitle: $('evModalTitle'), evTitle: $('evTitle'), evDate: $('evDate'), evSave: $('evSave'), evCancel: $('evCancel'), evDelete: $('evDelete'), evClose: $('evClose'),
+    settingsModal: $('settingsModal'), settingsClose: $('settingsClose'),
+    setIs24: $('setIs24'), setSecs: $('setSecs'), dayStartSel: $('dayStartSel'), nightStartSel: $('nightStartSel'),
+    dimRange: $('dimRange'), dimVal: $('dimVal'),
+    gpsSwitch: $('gpsSwitch'), btnGpsNow: $('btnGpsNow'), gpsStatus: $('gpsStatus'),
+    icsInput: $('icsInput'), btnIcsSave: $('btnIcsSave'), btnIcsSync: $('btnIcsSync'), btnIcsClear: $('btnIcsClear'), icsStatus: $('icsStatus'),
+    ytInput: $('ytInput'), btnYtSave: $('btnYtSave'), btnYtReset: $('btnYtReset'), ytStatus: $('ytStatus'),
+    themeBtns: Array.prototype.slice.call(document.querySelectorAll('.theme-seg button'))
+  };
+
+  // ------------------------------------------------------------------
+  // 토스트 · 모달
+  // ------------------------------------------------------------------
+  var toastTimer = null;
+  function toast(msg) {
+    el.toast.textContent = msg;
+    el.toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.toast.classList.remove('show'); }, 2600);
+  }
+
+  function openModal(m) { m.classList.add('open'); m.setAttribute('aria-hidden', 'false'); }
+  function closeModal(m) { m.classList.remove('open'); m.setAttribute('aria-hidden', 'true'); }
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      if (el.eventModal.classList.contains('open')) closeModal(el.eventModal);
+      else if (el.settingsModal.classList.contains('open')) closeModal(el.settingsModal);
+    }
+  });
+  el.eventModal.addEventListener('click', function (e) { if (e.target === el.eventModal) closeModal(el.eventModal); });
+  el.settingsModal.addEventListener('click', function (e) { if (e.target === el.settingsModal) closeModal(el.settingsModal); });
+
+  // ------------------------------------------------------------------
+  // 시계 · 날짜 · 테마 · 야간 밝기
+  // ------------------------------------------------------------------
+  var resolvedTheme = null;
+  function resolveTheme(h) {
+    if (state.themePref === 'day') return 'day';
+    if (state.themePref === 'night') return 'night';
+    return (h >= state.nightStart || h < state.dayStart) ? 'night' : 'day';
+  }
+  function applyDim() {
+    var op = resolvedTheme === 'night' ? Math.max(0, Math.min(0.7, (100 - state.brightness) / 100)) : 0;
+    el.dim.style.opacity = String(op);
+  }
+  function applyTheme(p) {
+    var t = resolveTheme(p.h);
+    if (t !== resolvedTheme) {
+      resolvedTheme = t;
+      document.documentElement.dataset.theme = t;
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', t === 'night' ? '#16171A' : '#FAF8F4');
+    }
+    applyDim();
+  }
+  function renderThemeSeg() {
+    for (var i = 0; i < el.themeBtns.length; i++) {
+      var b = el.themeBtns[i];
+      b.setAttribute('aria-pressed', b.getAttribute('data-theme-pref') === state.themePref ? 'true' : 'false');
+    }
+  }
+  function setThemePref(pref) {
+    state.themePref = pref;
+    store.set('theme', pref);
+    renderThemeSeg();
+    applyTheme(seoulParts());
+    if (pref === 'auto') toast('테마 자동 · ' + pad2(state.dayStart) + ':00~' + pad2(state.nightStart) + ':00 낮, 그 외 밤');
+    else toast(pref === 'day' ? '테마: 낮 고정' : '테마: 밤 고정 (야간 밝기 ' + state.brightness + '%)');
+  }
+  el.themeBtns.forEach(function (b) {
+    b.addEventListener('click', function () { setThemePref(b.getAttribute('data-theme-pref')); });
+  });
+
+  function renderClock(p) {
+    var hStr, ampm = '';
+    if (state.is24) {
+      hStr = pad2(p.h);
+    } else {
+      var h12 = p.h % 12 === 0 ? 12 : p.h % 12;
+      hStr = String(h12);
+      ampm = p.h < 12 ? 'AM' : 'PM';
+    }
+    el.clockTime.textContent = hStr + ':' + pad2(p.mi);
+    if (state.showSecs) { el.clockSec.textContent = ':' + pad2(p.s); el.clockSec.hidden = false; }
+    else el.clockSec.hidden = true;
+    el.clockAmpm.textContent = ampm;
+    el.clockAmpm.hidden = !ampm;
+    el.date.textContent = p.y + '.' + pad2(p.mo) + '.' + pad2(p.d) + ' (' + WD[new Date(Date.UTC(p.y, p.mo - 1, p.d)).getUTCDay()] + ')';
+  }
+
+  var lastSecStamp = null, lastMinStamp = null, lastDayStr = '';
+  function tick() {
+    var p = seoulParts();
+    var secStamp = ((p.y * 13 + p.mo) * 32 + p.d) * 3720 + p.h * 60 + p.mi;
+    var fullStamp = secStamp * 60 + p.s;
+    if (fullStamp !== lastSecStamp) {
+      lastSecStamp = fullStamp;
+      renderClock(p);
+    }
+    if (secStamp !== lastMinStamp) {
+      lastMinStamp = secStamp;
+      applyTheme(p);
+      var dk = partsKey(p);
+      if (dk !== lastDayStr) {
+        lastDayStr = dk;
+        renderSchedule(p, true);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 날씨 · 미세먼지 · 위치
+  // ------------------------------------------------------------------
+  var WMO = {
+    0: ['☀️', '맑음'], 1: ['🌤️', '대체로 맑음'], 2: ['⛅', '구름 조금'], 3: ['☁️', '흐림'],
+    45: ['🌫️', '안개'], 48: ['🌫️', '짙은 안개'],
+    51: ['🌦️', '약한 이슬비'], 53: ['🌦️', '이슬비'], 55: ['🌧️', '강한 이슬비'], 56: ['🌧️', '어는 이슬비'], 57: ['🌧️', '어는 이슬비'],
+    61: ['🌧️', '약한 비'], 63: ['🌧️', '비'], 65: ['🌧️', '강한 비'], 66: ['🌧️', '어는 비'], 67: ['🌧️', '강한 어는 비'],
+    71: ['🌨️', '약한 눈'], 73: ['🌨️', '눈'], 75: ['❄️', '많은 눈'], 77: ['🌨️', '눈 알갱이'],
+    80: ['🌦️', '약한 소나기'], 81: ['🌧️', '소나기'], 82: ['⛈️', '강한 소나기'],
+    85: ['🌨️', '약한 눈 소나기'], 86: ['🌨️', '강한 눈 소나기'],
+    95: ['⛈️', '뇌우'], 96: ['⛈️', '뇌우'], 99: ['⛈️', '강한 뇌우']
+  };
+  function weatherInfo(code) { return WMO[code] || ['🌡️', '날씨']; }
+
+  var AQ_RANK = { '좋음': 0, '보통': 1, '나쁨': 2, '매우나쁨': 3 };
+  function aqInfo(pm10, pm25) {
+    var a = (typeof pm10 === 'number' && isFinite(pm10)) ? pm10 : null;
+    var b = (typeof pm25 === 'number' && isFinite(pm25)) ? pm25 : null;
+    if (a == null && b == null) return null;
+    var la = a == null ? null : (a <= 30 ? '좋음' : a <= 80 ? '보통' : a <= 150 ? '나쁨' : '매우나쁨');
+    var lb = b == null ? null : (b <= 15 ? '좋음' : b <= 35 ? '보통' : b <= 75 ? '나쁨' : '매우나쁨');
+    var label = la || lb;
+    if (la && lb) label = AQ_RANK[la] >= AQ_RANK[lb] ? la : lb;
+    return { label: label, pm10: a, pm25: b, la: la, lb: lb };
+  }
+
+  function locKey(loc) { return Number(loc.lat).toFixed(4) + ',' + Number(loc.lon).toFixed(4); }
+  function activeLocation() {
+    if (state.locMode === 'gps' && state.gpsPlace) return state.gpsPlace;
+    return DEFAULT_LOC;
+  }
+
+  function renderWeather() {
+    var loc = activeLocation();
+    el.wLoc.textContent = loc.name;
+    var w = state.weather;
+    if (w && typeof w.temp === 'number') {
+      var info = weatherInfo(w.code);
+      el.wIcon.textContent = info[0];
+      el.wLabel.textContent = info[1];
+      el.wTemp.textContent = w.temp + '°C';
+      var aq = aqInfo(w.pm10, w.pm25);
+      var aqText = aq ? ('미세먼지 ' + aq.label) : '미세먼지 정보 없음';
+      var mm = (typeof w.tmin === 'number' && typeof w.tmax === 'number') ? ('최저 ' + w.tmin + '° / 최고 ' + w.tmax + '°') : '';
+      el.weatherSub.textContent = [mm, aqText].filter(Boolean).join(' · ');
+      var tip = [loc.name + ' 실시간 날씨' + (state.weatherErr ? ' (마지막 성공 값)' : '')];
+      if (aq) {
+        tip.push('PM10 ' + Math.round(aq.pm10) + ' ㎍/㎥ (' + (aq.la || '-') + ') · PM2.5 ' + Math.round(aq.pm25) + ' ㎍/㎥ (' + (aq.lb || '-') + ')');
+      }
+      if (state.weatherAt) tip.push('업데이트 ' + fmtHM(state.weatherAt));
+      el.weatherPill.title = tip.join('\n') + '\n(눌러서 새로고침)';
+    } else if (state.weatherErr) {
+      el.wIcon.textContent = '🌫️'; el.wLabel.textContent = '날씨 정보 없음'; el.wTemp.textContent = '';
+      el.weatherSub.textContent = '날씨를 불러오지 못했어요 · 날씨를 눌러 다시 시도';
+    } else {
+      el.wIcon.textContent = '⏳'; el.wLabel.textContent = '날씨 불러오는 중'; el.wTemp.textContent = '';
+      el.weatherSub.textContent = '최저 · 최고 · 미세먼지 불러오는 중…';
+    }
+  }
+
+  var weatherSeq = 0;
+  function fetchJson(url, ms) {
+    var ctl = new AbortController();
+    var tm = setTimeout(function () { ctl.abort(); }, ms || 12000);
+    return fetch(url, { signal: ctl.signal, cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).finally(function () { clearTimeout(tm); });
+  }
+  function refreshWeather(manual) {
+    var loc = activeLocation();
+    var key = locKey(loc);
+    var seq = ++weatherSeq;
+    var wUrl = 'https://api.open-meteo.com/v1/forecast?latitude=' + loc.lat + '&longitude=' + loc.lon +
+      '&current=temperature_2m,weather_code&daily=temperature_2m_min,temperature_2m_max&timezone=Asia%2FSeoul&forecast_days=1';
+    var aUrl = 'https://air-quality-api.open-meteo.com/v1/air-quality?latitude=' + loc.lat + '&longitude=' + loc.lon +
+      '&current=pm10,pm2_5&timezone=Asia%2FSeoul';
+    return Promise.allSettled([fetchJson(wUrl), fetchJson(aUrl)]).then(function (res) {
+      if (seq !== weatherSeq) return;
+      if (res[0].status !== 'fulfilled') {
+        state.weatherErr = true;
+        renderWeather();
+        if (manual) toast('날씨를 불러오지 못했어요 · 잠시 후 다시 시도해 주세요');
+        return;
+      }
+      var w = res[0].value || {};
+      var cur = w.current || {};
+      var daily = w.daily || {};
+      var tminArr = daily.temperature_2m_min || [];
+      var tmaxArr = daily.temperature_2m_max || [];
+      var data = {
+        temp: Math.round(cur.temperature_2m),
+        code: cur.weather_code,
+        tmin: tminArr.length ? Math.round(tminArr[0]) : null,
+        tmax: tmaxArr.length ? Math.round(tmaxArr[0]) : null,
+        pm10: null,
+        pm25: null
+      };
+      if (res[1].status === 'fulfilled') {
+        var a = (res[1].value && res[1].value.current) || {};
+        if (typeof a.pm10 === 'number') data.pm10 = a.pm10;
+        if (typeof a.pm2_5 === 'number') data.pm25 = a.pm2_5;
+      }
+      state.weather = data;
+      state.weatherAt = Date.now();
+      state.weatherErr = false;
+      store.set('weatherCache', { key: key, at: state.weatherAt, data: data });
+      renderWeather();
+      if (manual) {
+        var aq = aqInfo(data.pm10, data.pm25);
+        toast('날씨 새로고침 · ' + data.temp + '°C' + (aq && aq.pm10 != null ? (' · 미세먼지 ' + aq.label + ' (PM10 ' + Math.round(aq.pm10) + ')') : ''));
+      }
+    }).catch(function () {
+      if (seq !== weatherSeq) return;
+      state.weatherErr = true;
+      renderWeather();
+    });
+  }
+
+  el.weatherPill.addEventListener('click', function () { refreshWeather(true); });
+
+  // GPS · 역지오코딩
+  var gpsBusy = false;
+  var gpsNote = null;
+  function setGpsNote(text, cls) {
+    gpsNote = (text == null) ? null : { text: text, cls: cls || '' };
+    renderGpsUi();
+  }
+  function renderGpsUi() {
+    el.gpsSwitch.checked = state.locMode === 'gps';
+    var note = gpsNote;
+    if (!note) {
+      if (state.locMode === 'gps' && state.gpsPlace) {
+        note = { text: '현재 위치 기준: ' + state.gpsPlace.name + ' (' + Number(state.gpsPlace.lat).toFixed(3) + ', ' + Number(state.gpsPlace.lon).toFixed(3) + ')', cls: 'ok' };
+      } else {
+        note = { text: '기본 위치 기준: 인천 효성동 (37.5305, 126.7068)', cls: '' };
+      }
+    }
+    el.gpsStatus.className = 'status-line ' + (note.cls || '');
+    el.gpsStatus.textContent = note.text;
+  }
+  function getGpsPermission() {
+    if (!navigator.permissions || !navigator.permissions.query) return Promise.resolve('unknown');
+    return navigator.permissions.query({ name: 'geolocation' }).then(function (p) { return p.state; }).catch(function () { return 'unknown'; });
+  }
+  function shortCity(c) {
+    return String(c || '').replace(/\s+/g, '').replace(/(특별시|광역시|특별자치시|특별자치도|도)$/, '');
+  }
+  function formatNominatim(a) {
+    if (!a) return '';
+    var city = a.city || a.town || a.municipality || a.county || a.province || a.state || '';
+    var dong = a.quarter || a.neighbourhood || a.suburb || a.village || a.hamlet || '';
+    var borough = a.borough || a.city_district || '';
+    var parts = [];
+    var sc = shortCity(city);
+    if (sc) parts.push(sc);
+    if (dong && dong !== city && dong !== borough) parts.push(dong);
+    if (parts.length < 2 && borough && borough !== dong) parts.push(borough);
+    if (parts.length === 0 && a.county) parts.push(a.county);
+    return parts.join(' ').trim();
+  }
+  function formatBigData(j) {
+    if (!j) return '';
+    var city = shortCity(j.city || j.principalSubdivision || '');
+    var dong = j.locality || '';
+    if (dong && dong === (j.city || '')) dong = '';
+    var parts = [];
+    if (city) parts.push(city);
+    if (dong) parts.push(dong);
+    return parts.join(' ').trim();
+  }
+  function reverseGeocode(lat, lon) {
+    var fallback = '현재 위치 (' + Number(lat).toFixed(2) + ', ' + Number(lon).toFixed(2) + ')';
+    return fetchJson('https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' + lat + '&lon=' + lon + '&accept-language=ko&zoom=14', 6000)
+      .then(function (j) { var n = formatNominatim(j && j.address); if (n) return n; throw new Error('empty'); })
+      .catch(function () {
+        return fetchJson('https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + lat + '&longitude=' + lon + '&localityLanguage=ko', 6000)
+          .then(function (j) { var n = formatBigData(j); return n || fallback; })
+          .catch(function () { return fallback; });
+      });
+  }
+  function locateNow() {
+    if (!('geolocation' in navigator)) { setGpsNote('이 기기에서는 위치 기능을 지원하지 않아요.', 'err'); return Promise.resolve(false); }
+    if (gpsBusy) return Promise.resolve(false);
+    gpsBusy = true;
+    el.gpsSwitch.disabled = true; el.btnGpsNow.disabled = true;
+    setGpsNote('현재 위치를 확인하는 중… (위치 권한 창이 뜨면 "허용"을 눌러 주세요)', 'busy');
+    return new Promise(function (resolve) {
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        var lat = Math.round(pos.coords.latitude * 10000) / 10000;
+        var lon = Math.round(pos.coords.longitude * 10000) / 10000;
+        var prevKey = locKey(activeLocation());
+        reverseGeocode(lat, lon).then(function (name) {
+          state.gpsPlace = { name: name, lat: lat, lon: lon, at: Date.now() };
+          store.set('gpsPlace', state.gpsPlace);
+          state.locMode = 'gps';
+          store.set('locMode', 'gps');
+          gpsBusy = false; el.gpsSwitch.disabled = false; el.btnGpsNow.disabled = false;
+          gpsNote = null;
+          setGpsNote('현재 위치 기준: ' + name + ' (' + lat.toFixed(3) + ', ' + lon.toFixed(3) + ')', 'ok');
+          if (locKey(state.gpsPlace) !== prevKey) { state.weather = null; state.weatherAt = 0; }
+          renderWeather();
+          refreshWeather(false);
+          resolve(true);
+        });
+      }, function (err) {
+        var code = err && err.code;
+        var msg;
+        if (code === 1) msg = '위치 권한이 허용되지 않았어요. 브라우저 사이트 설정에서 위치 권한을 "허용"으로 바꿔 주세요.';
+        else if (code === 2) msg = '현재 위치를 알 수 없어요. 기기의 위치(GPS)가 켜져 있는지 확인해 주세요.';
+        else if (code === 3) msg = '위치 확인 시간이 초과됐어요. 다시 시도해 주세요.';
+        else msg = '위치를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.';
+        gpsBusy = false; el.gpsSwitch.disabled = false; el.btnGpsNow.disabled = false;
+        if (state.locMode === 'gps' && state.gpsPlace) setGpsNote('⚠ ' + msg + ' (마지막 위치: ' + state.gpsPlace.name + ')', 'err');
+        else setGpsNote('⚠ ' + msg, 'err');
+        resolve(false);
+      }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
+    });
+  }
+  function setFixedLocation() {
+    var wasGps = state.locMode === 'gps';
+    state.locMode = 'fixed';
+    store.set('locMode', 'fixed');
+    gpsNote = null;
+    if (wasGps) { state.weather = null; state.weatherAt = 0; renderWeather(); refreshWeather(false); }
+    renderGpsUi();
+  }
+
+  // ------------------------------------------------------------------
+  // 다가오는 일정 (수동 + 구글 캘린더 ICS)
+  // ------------------------------------------------------------------
+  function parseIcsDateVal(val) {
+    val = String(val || '').trim();
+    var m = val.match(/^(\d{4})(\d{2})(\d{2})$/);
+    if (m) {
+      var y = +m[1], mo = +m[2], d = +m[3];
+      return { y: y, mo: mo, d: d, h: 0, mi: 0, allDay: true, ts: Date.UTC(y, mo - 1, d) - KST_OFFSET };
+    }
+    m = val.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z)?$/);
+    if (m) {
+      var y2 = +m[1], mo2 = +m[2], d2 = +m[3], h2 = +m[4], mi2 = +m[5], sec2 = +(m[6] || 0);
+      if (m[7] === 'Z') {
+        var ts = Date.UTC(y2, mo2 - 1, d2, h2, mi2, sec2);
+        var sp = seoulParts(new Date(ts));
+        return { y: sp.y, mo: sp.mo, d: sp.d, h: sp.h, mi: sp.mi, allDay: false, ts: ts };
+      }
+      return { y: y2, mo: mo2, d: d2, h: h2, mi: mi2, allDay: false, ts: Date.UTC(y2, mo2 - 1, d2, h2, mi2, sec2) - KST_OFFSET };
+    }
+    return null;
+  }
+  function unescapeIcs(s) {
+    return String(s || '').replace(/\\[nN]/g, ' ').replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\\\/g, '\\').replace(/\s+/g, ' ').trim();
+  }
+
+  function icsExpand(dt, rruleStr, exSet, onOcc, nowMs) {
+    var sp = seoulParts(new Date(nowMs));
+    var todayUtc = Date.UTC(sp.y, sp.mo - 1, sp.d);
+    var horizonMs = nowMs + ICS_HORIZON_DAYS * DAY_MS;
+    var rule = {};
+    rruleStr.split(';').forEach(function (kv) {
+      var i = kv.indexOf('=');
+      if (i > 0) rule[kv.slice(0, i).toUpperCase().trim()] = kv.slice(i + 1).trim();
+    });
+    var freq = (rule.FREQ || '').toUpperCase();
+    var interval = Math.max(1, parseInt(rule.INTERVAL || '1', 10) || 1);
+    var count = rule.COUNT ? parseInt(rule.COUNT, 10) : null;
+    var untilMs = null;
+    if (rule.UNTIL) {
+      var u = parseIcsDateVal(rule.UNTIL);
+      if (u) untilMs = u.ts + (rule.UNTIL.length === 8 ? DAY_MS - 1 : 0);
+    }
+    if (['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].indexOf(freq) < 0) { onOcc(dt); return; }
+
+    var startDayUtc = Date.UTC(dt.y, dt.mo - 1, dt.d);
+    var wdMap = { SU: 0, MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6 };
+    var bydays = null;
+    if (rule.BYDAY) {
+      var arr = [], complex = false;
+      var toks = rule.BYDAY.split(',');
+      for (var ti = 0; ti < toks.length; ti++) {
+        var tok = toks[ti].trim().toUpperCase();
+        if (/^[+-]?\d/.test(tok)) { complex = true; break; }
+        var mm = tok.match(/([A-Z]{2})$/);
+        var jsDow = mm ? wdMap[mm[1]] : undefined;
+        if (jsDow !== undefined) arr.push(jsDow);
+      }
+      if (!complex && arr.length) bydays = arr;
+    }
+
+    function dowMon0(utcMs) { return (new Date(utcMs).getUTCDay() + 6) % 7; }
+
+    var period = 0;
+    if (count == null) {
+      if (freq === 'DAILY') period = Math.max(0, Math.floor((todayUtc - startDayUtc) / (interval * DAY_MS)) - 1);
+      else if (freq === 'WEEKLY') {
+        var weekStart0 = startDayUtc - dowMon0(startDayUtc) * DAY_MS;
+        var todayWeek = todayUtc - dowMon0(todayUtc) * DAY_MS;
+        period = Math.max(0, Math.floor((todayWeek - weekStart0) / (interval * 7 * DAY_MS)) - 1);
+      } else if (freq === 'MONTHLY') {
+        var diffM = (sp.y - dt.y) * 12 + (sp.mo - dt.mo);
+        period = Math.max(0, Math.floor(diffM / interval) - 1);
+      } else {
+        period = Math.max(0, Math.floor((sp.y - dt.y) / interval) - 1);
+      }
+    }
+
+    var seq = 0;
+    var maxPeriods = period + 6000;
+    outer:
+    for (; period < maxPeriods; period++) {
+      if (freq === 'YEARLY' && dt.y + period * interval > sp.y + 1) break;
+      if (freq === 'MONTHLY' && dt.y + Math.floor(((dt.mo - 1) + period * interval) / 12) > sp.y + 1) break;
+
+      var candDays = [];
+      if (freq === 'DAILY') {
+        candDays.push(startDayUtc + period * interval * DAY_MS);
+      } else if (freq === 'WEEKLY') {
+        var weekStart = startDayUtc - dowMon0(startDayUtc) * DAY_MS;
+        var base = weekStart + period * interval * 7 * DAY_MS;
+        if (bydays) {
+          var widx = bydays.map(function (js) { return (js + 6) % 7; }).sort(function (a, b) { return a - b; });
+          for (var wi = 0; wi < widx.length; wi++) {
+            var cand = base + widx[wi] * DAY_MS;
+            if (cand >= startDayUtc) candDays.push(cand);
+          }
+        } else {
+          var cand2 = startDayUtc + period * interval * 7 * DAY_MS;
+          if (cand2 >= startDayUtc) candDays.push(cand2);
+        }
+      } else if (freq === 'MONTHLY') {
+        var totalM = (dt.mo - 1) + period * interval;
+        var yy = dt.y + Math.floor(totalM / 12);
+        var mmo = ((totalM % 12) + 12) % 12 + 1;
+        var dim = new Date(Date.UTC(yy, mmo, 0)).getUTCDate();
+        if (dt.d <= dim) candDays.push(Date.UTC(yy, mmo - 1, dt.d));
+      } else {
+        var yr = dt.y + period * interval;
+        var dim2 = new Date(Date.UTC(yr, dt.mo, 0)).getUTCDate();
+        if (dt.d <= dim2) candDays.push(Date.UTC(yr, dt.mo - 1, dt.d));
+      }
+      if (!candDays.length) continue;
+
+      for (var ci = 0; ci < candDays.length; ci++) {
+        var dayUtc = candDays[ci];
+        var dd = new Date(dayUtc);
+        var oy = dd.getUTCFullYear(), omo = dd.getUTCMonth() + 1, od = dd.getUTCDate();
+        var ts = dayUtc + dt.h * 3600000 + dt.mi * 60000 - KST_OFFSET;
+        if (ts < dt.ts) continue;
+        if (untilMs != null && ts > untilMs) break outer;
+        seq++;
+        if (count != null && seq > count) break outer;
+        if (ts > horizonMs) break outer;
+        var key = dateKeyOf(oy, omo, od);
+        if (exSet && exSet.has(key)) continue;
+        onOcc({ y: oy, mo: omo, d: od, h: dt.h, mi: dt.mi, allDay: dt.allDay, ts: ts });
+      }
+    }
+  }
+
+  function parseIcs(text, nowMs) {
+    var unfolded = String(text).replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '');
+    var blocks = unfolded.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g) || [];
+    var out = [];
+    var today = seoulParts(new Date(nowMs));
+    var todayStr = partsKey(today);
+    var horizonMs = nowMs + (ICS_HORIZON_DAYS + 1) * DAY_MS;
+
+    for (var bi = 0; bi < blocks.length; bi++) {
+      var block = blocks[bi];
+      var lines = block.split('\n');
+      var props = {};
+      var exSet = {};
+      for (var li = 0; li < lines.length; li++) {
+        var line = lines[li];
+        var ci = line.indexOf(':');
+        if (ci < 1) continue;
+        var head = line.slice(0, ci);
+        var val = line.slice(ci + 1);
+        var semi = head.indexOf(';');
+        var name = (semi < 0 ? head : head.slice(0, semi)).toUpperCase().trim();
+        if (name === 'BEGIN' || name === 'END') continue;
+        if (name === 'EXDATE') {
+          var exVals = val.split(',');
+          for (var xi = 0; xi < exVals.length; xi++) {
+            var xd = parseIcsDateVal(exVals[xi]);
+            if (xd) exSet[dateKeyOf(xd.y, xd.mo, xd.d)] = true;
+          }
+        } else if (name === 'SUMMARY') props.summary = unescapeIcs(val);
+        else if (name === 'DTSTART') { var d1 = parseIcsDateVal(val); if (d1) props.dtstart = d1; }
+        else if (name === 'STATUS') props.status = val.trim().toUpperCase();
+        else if (name === 'RRULE') props.rrule = val.trim();
+      }
+      if (!props.dtstart || !props.summary) continue;
+      if (props.status === 'CANCELLED') continue;
+      var title = props.summary.replace(/\s+/g, ' ').trim().slice(0, 80);
+      if (!title) continue;
+
+      var emit = function (occ) {
+        if (!occ) return;
+        var key = dateKeyOf(occ.y, occ.mo, occ.d);
+        if (key < todayStr) return;
+        if (occ.ts > horizonMs) return;
+        out.push({
+          title: title,
+          dateKey: key,
+          timeLabel: occ.allDay ? null : (pad2(occ.h) + ':' + pad2(occ.mi)),
+          allDay: !!occ.allDay,
+          ts: occ.ts
+        });
+      };
+      if (!props.rrule) emit(props.dtstart);
+      else icsExpand(props.dtstart, props.rrule, exSet, emit, nowMs);
+    }
+
+    out.sort(function (a, b) { return a.ts - b.ts; });
+    var seen = {}, res = [];
+    for (var oi = 0; oi < out.length; oi++) {
+      var ev = out[oi];
+      var k = ev.dateKey + '|' + (ev.timeLabel || '') + '|' + ev.title;
+      if (seen[k]) continue;
+      seen[k] = true;
+      res.push(ev);
+      if (res.length >= 120) break;
+    }
+    return res;
+  }
+
+  function upcomingEvents(p) {
+    p = p || seoulParts();
+    var today = partsKey(p);
+    var items = [];
+    var seen = {};
+    var i;
+    for (i = 0; i < state.manualEvents.length; i++) {
+      var ev = state.manualEvents[i];
+      if (!ev || !ev.date || !ev.title) continue;
+      if (ev.date < today) continue;
+      seen[ev.date + '|' + normTitle(ev.title)] = true;
+      items.push({
+        source: 'manual', id: ev.id, title: ev.title, dateKey: ev.date, timeLabel: null, allDay: true,
+        ts: Date.parse(ev.date + 'T00:00:00+09:00')
+      });
+    }
+    var c = state.icsCache;
+    if (state.icsUrl && c && c.url === state.icsUrl && Array.isArray(c.events)) {
+      for (i = 0; i < c.events.length; i++) {
+        var ce = c.events[i];
+        if (!ce || !ce.dateKey || ce.dateKey < today) continue;
+        var dk = ce.dateKey + '|' + normTitle(ce.title);
+        if (seen[dk]) continue;
+        seen[dk] = true;
+        items.push({ source: 'ics', id: null, title: ce.title, dateKey: ce.dateKey, timeLabel: ce.timeLabel || null, allDay: !!ce.allDay, ts: ce.ts });
+      }
+    }
+    items.sort(function (a, b) { return (a.ts - b.ts) || String(a.title).localeCompare(String(b.title), 'ko'); });
+    return items;
+  }
+
+  var lastScheduleSig = null;
+  function renderSchedule(p, force) {
+    p = p || seoulParts();
+    var today = partsKey(p);
+    var items = upcomingEvents(p);
+    var sig = items.map(function (i) { return [i.source, i.id || '', i.dateKey, i.timeLabel || '', i.title].join('\u0001'); }).join('\u0002')
+      + '#' + (state.icsUrl || '') + '#' + ((state.icsStatus && state.icsStatus.state) || '');
+    if (!force && sig === lastScheduleSig) return;
+    lastScheduleSig = sig;
+
+    el.evList.textContent = '';
+    if (!items.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty-note';
+      empty.textContent = '다가오는 일정이 없어요 · 오른쪽 + 로 추가';
+      el.evList.appendChild(empty);
+    } else {
+      var frag = document.createDocumentFragment();
+      var max = Math.min(items.length, 80);
+      for (var i = 0; i < max; i++) {
+        var it = items[i];
+        var n = daysBetweenKeys(today, it.dateKey);
+        var row = document.createElement('div');
+        row.className = 'ev-row ' + it.source;
+        row.setAttribute('role', 'button');
+        row.tabIndex = 0;
+        row.dataset.source = it.source;
+        if (it.id) row.dataset.id = it.id;
+        var chip = document.createElement('span');
+        chip.className = 'ev-chip' + (n <= 0 ? ' hot' : '');
+        chip.textContent = dLabel(n);
+        var ttl = document.createElement('span');
+        ttl.className = 'ev-title';
+        ttl.textContent = it.title;
+        ttl.title = it.title;
+        row.appendChild(chip);
+        row.appendChild(ttl);
+        if (it.timeLabel) {
+          var tm = document.createElement('span');
+          tm.className = 'ev-time';
+          tm.textContent = it.timeLabel;
+          row.appendChild(tm);
+        }
+        frag.appendChild(row);
+      }
+      if (items.length > max) {
+        var more = document.createElement('div');
+        more.className = 'empty-note';
+        more.textContent = '…외 ' + (items.length - max) + '개 일정';
+        frag.appendChild(more);
+      }
+      el.evList.appendChild(frag);
+    }
+    renderCardNote();
+  }
+
+  function renderCardNote() {
+    if (state.icsUrl && state.icsStatus && state.icsStatus.state === 'error') {
+      el.icsCardNote.textContent = '⚠ 구글 캘린더 동기화 실패 · ⚙ 설정에서 확인해 주세요';
+      el.icsCardNote.hidden = false;
+    } else {
+      el.icsCardNote.hidden = true;
+    }
+  }
+
+  el.evList.addEventListener('click', function (e) {
+    var row = e.target.closest ? e.target.closest('.ev-row') : null;
+    if (!row) return;
+    onEventRow(row);
+  });
+  el.evList.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    var row = e.target.closest ? e.target.closest('.ev-row') : null;
+    if (!row) return;
+    e.preventDefault();
+    onEventRow(row);
+  });
+  function onEventRow(row) {
+    var src = row.dataset.source;
+    if (src === 'manual') {
+      var ev = null;
+      for (var i = 0; i < state.manualEvents.length; i++) if (state.manualEvents[i].id === row.dataset.id) ev = state.manualEvents[i];
+      if (ev) openEventModal(ev);
+    } else {
+      var title = row.querySelector('.ev-title');
+      var time = row.querySelector('.ev-time');
+      toast('구글 캘린더 · ' + (title ? title.textContent : '') + (time ? (' ' + time.textContent) : ' (종일)'));
+    }
+  }
+
+  // 일정 추가/수정 모달
+  var editingId = null;
+  function openEventModal(ev) {
+    editingId = ev ? ev.id : null;
+    el.evModalTitle.textContent = ev ? '일정 수정' : '일정 추가';
+    el.evTitle.value = ev ? ev.title : '';
+    el.evDate.value = ev ? ev.date : todayKey();
+    el.evDelete.hidden = !ev;
+    openModal(el.eventModal);
+    setTimeout(function () { try { el.evTitle.focus(); } catch (e) {} }, 80);
+  }
+  el.addEventBtn.addEventListener('click', function () { openEventModal(null); });
+  el.evClose.addEventListener('click', function () { closeModal(el.eventModal); });
+  el.evCancel.addEventListener('click', function () { closeModal(el.eventModal); });
+  el.evSave.addEventListener('click', function () {
+    var title = el.evTitle.value.replace(/\s+/g, ' ').trim();
+    var date = el.evDate.value;
+    if (!title) { toast('일정 이름을 입력해 주세요'); try { el.evTitle.focus(); } catch (e) {} return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('날짜를 골라 주세요'); return; }
+    if (editingId) {
+      for (var i = 0; i < state.manualEvents.length; i++) {
+        if (state.manualEvents[i].id === editingId) { state.manualEvents[i].title = title.slice(0, 60); state.manualEvents[i].date = date; break; }
+      }
+      toast('일정을 수정했어요');
+    } else {
+      state.manualEvents.push({ id: uid(), date: date, title: title.slice(0, 60) });
+      toast('일정을 추가했어요');
+    }
+    store.set('events', state.manualEvents);
+    closeModal(el.eventModal);
+    renderSchedule(seoulParts(), true);
+  });
+  el.evDelete.addEventListener('click', function () {
+    if (!editingId) return;
+    state.manualEvents = state.manualEvents.filter(function (e) { return e.id !== editingId; });
+    store.set('events', state.manualEvents);
+    closeModal(el.eventModal);
+    renderSchedule(seoulParts(), true);
+    toast('일정을 삭제했어요');
+  });
+  el.evTitle.addEventListener('keydown', function (e) { if (e.key === 'Enter') el.evSave.click(); });
+
+  // ------------------------------------------------------------------
+  // 구글 캘린더 ICS 동기화
+  // ------------------------------------------------------------------
+  var icsBusy = false;
+  function normalizeIcsUrl(s) {
+    s = String(s || '').trim();
+    if (!s) return '';
+    if (/^webcal:\/\//i.test(s)) s = s.replace(/^webcal:\/\//i, 'https://');
+    if (/^https?:\/\//i.test(s)) return s;
+    return '';
+  }
+  function icsCandidates(url) {
+    return [
+      { label: 'direct', url: url },
+      { label: 'cors.dev', url: 'https://proxy.cors.dev/' + url },
+      { label: 'allorigins.dev', url: 'https://allorigins.dev/raw/' + url },
+      { label: 'allorigins.win', url: 'https://api.allorigins.win/raw?url=' + encodeURIComponent(url) },
+      { label: 'codetabs', url: 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(url) }
+    ];
+  }
+  function fetchTextTimeout(url, ms) {
+    var ctl = new AbortController();
+    var tm = setTimeout(function () { ctl.abort(); }, ms);
+    return fetch(url, { signal: ctl.signal, cache: 'no-store', redirect: 'follow' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+      .finally(function () { clearTimeout(tm); });
+  }
+  function renderIcsStatus() {
+    var s = el.icsStatus;
+    s.className = 'status-line';
+    var st = state.icsStatus || { state: 'idle' };
+    if (!state.icsUrl) {
+      s.textContent = '연동된 캘린더가 없어요. 주소를 넣으면 다가오는 일정이 자동으로 합쳐져요.';
+    } else if (st.state === 'loading') {
+      s.textContent = '캘린더를 불러오는 중…';
+      s.classList.add('busy');
+    } else if (st.state === 'error') {
+      s.textContent = '⚠ ' + (st.message || '캘린더를 불러오지 못했어요.');
+      s.classList.add('err');
+    } else if (st.state === 'ok') {
+      var cnt = state.icsCache ? state.icsCache.events.length : 0;
+      s.textContent = '✓ 동기화됨 · 앞으로 6개월 일정 ' + cnt + '개' + (state.icsAt ? (' · 마지막 ' + fmtHM(state.icsAt)) : '');
+      s.classList.add('ok');
+    } else {
+      s.textContent = '아직 불러오지 않았어요. "지금 동기화"를 눌러 주세요.';
+    }
+  }
+  function syncIcs(reason) {
+    var url = state.icsUrl;
+    if (!url) { state.icsStatus = { state: 'idle', message: '' }; renderIcsStatus(); return Promise.resolve(false); }
+    if (icsBusy) return Promise.resolve(false);
+    icsBusy = true;
+    state.icsStatus = { state: 'loading', message: '' };
+    renderIcsStatus(); renderCardNote();
+
+    var cands = icsCandidates(url);
+    var idx = 0;
+    var lastErr = '';
+
+    function tryNext() {
+      if (idx >= cands.length) return Promise.resolve(null);
+      var cand = cands[idx++];
+      return fetchTextTimeout(cand.url, 9000).then(function (text) {
+        if (text.indexOf('BEGIN:VCALENDAR') < 0) {
+          lastErr = /<html|<!doctype/i.test(text) ? '비공개 iCal 주소가 아닌 것 같아요' : '캘린더 데이터가 아니에요';
+          return tryNext();
+        }
+        return { text: text, via: cand.label };
+      }).catch(function (e) {
+        lastErr = (e && e.name === 'AbortError') ? '시간 초과' : '연결 실패';
+        return tryNext();
+      });
+    }
+
+    return tryNext().then(function (ok) {
+      icsBusy = false;
+      if (!ok) {
+        state.icsStatus = { state: 'error', message: '캘린더를 불러오지 못했어요 (' + (lastErr || '네트워크 오류') + '). 주소가 비공개 iCal 주소인지 확인하거나 잠시 후 다시 시도해 주세요.' };
+        renderIcsStatus(); renderCardNote();
+        if (reason === 'user') toast('캘린더를 불러오지 못했어요');
+        return false;
+      }
+      try {
+        var events = parseIcs(ok.text, Date.now());
+        state.icsCache = { url: url, fetchedAt: Date.now(), events: events };
+        state.icsAt = Date.now();
+        store.set('icsCache', state.icsCache);
+        state.icsStatus = { state: 'ok', message: '' };
+        renderIcsStatus(); renderCardNote();
+        renderSchedule(seoulParts(), true);
+        if (reason === 'user') toast('구글 캘린더 일정 ' + events.length + '개를 불러왔어요');
+        return true;
+      } catch (e) {
+        state.icsStatus = { state: 'error', message: '캘린더 형식을 읽지 못했어요. 주소를 다시 확인해 주세요.' };
+        renderIcsStatus(); renderCardNote();
+        if (reason === 'user') toast('캘린더를 읽지 못했어요');
+        return false;
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // 할 일
+  // ------------------------------------------------------------------
+  var CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.4 4.4L19 7.4"/></svg>';
+  var X_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+
+  function saveTodos() { store.set('todos', state.todos); }
+  function renderTodos() {
+    el.todoList.textContent = '';
+    if (!state.todos.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty-note';
+      empty.textContent = '오늘 할 일을 아래에 적어 보세요';
+      el.todoList.appendChild(empty);
+    } else {
+      var frag = document.createDocumentFragment();
+      state.todos.forEach(function (t) {
+        var row = document.createElement('div');
+        row.className = 'todo' + (t.done ? ' done' : '');
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'check';
+        btn.setAttribute('aria-label', t.done ? '완료 취소' : '완료');
+        btn.setAttribute('aria-pressed', t.done ? 'true' : 'false');
+        btn.innerHTML = CHECK_SVG;
+        var span = document.createElement('span');
+        span.className = 'todo-text';
+        span.textContent = t.text;
+        span.title = '눌러서 완료/취소';
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'todo-del';
+        del.setAttribute('aria-label', '할 일 삭제');
+        del.title = '삭제';
+        del.innerHTML = X_SVG;
+        btn.addEventListener('click', function () { toggleTodo(t.id); });
+        span.addEventListener('click', function () { toggleTodo(t.id); });
+        del.addEventListener('click', function (e) { e.stopPropagation(); deleteTodo(t.id); });
+        row.appendChild(btn); row.appendChild(span); row.appendChild(del);
+        frag.appendChild(row);
+      });
+      el.todoList.appendChild(frag);
+    }
+    var doneCount = state.todos.filter(function (t) { return t.done; }).length;
+    el.clearDoneBtn.hidden = doneCount === 0;
+    el.clearDoneBtn.textContent = '완료 ' + doneCount + '개 정리';
+  }
+  function toggleTodo(id) {
+    for (var i = 0; i < state.todos.length; i++) {
+      if (state.todos[i].id === id) { state.todos[i].done = !state.todos[i].done; break; }
+    }
+    saveTodos(); renderTodos();
+  }
+  function deleteTodo(id) {
+    state.todos = state.todos.filter(function (t) { return t.id !== id; });
+    saveTodos(); renderTodos();
+  }
+  el.todoForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var text = el.todoInput.value.replace(/\s+/g, ' ').trim();
+    if (!text) { try { el.todoInput.focus(); } catch (err) {} return; }
+    state.todos.push({ id: uid(), text: text.slice(0, 80), done: false });
+    saveTodos(); renderTodos();
+    el.todoInput.value = '';
+    try { el.todoInput.focus(); } catch (err) {}
+  });
+  el.clearDoneBtn.addEventListener('click', function () {
+    var before = state.todos.length;
+    state.todos = state.todos.filter(function (t) { return !t.done; });
+    saveTodos(); renderTodos();
+    toast('완료한 할 일 ' + (before - state.todos.length) + '개를 정리했어요');
+  });
+
+  // ------------------------------------------------------------------
+  // 유튜브 뮤직 (YouTube IFrame Player API)
+  // ------------------------------------------------------------------
+  var ytPlayer = null, ytReady = false, ytApiPromise = null, ytApiFailed = false;
+  var ytErrShown = false, ytStateNum = -1, pendingPlay = false;
+  var currentVideoId = null, ytDur = 0, seeking = false;
+
+  function setMusicStatus(text, cls) {
+    el.musicStatus.textContent = text || '';
+    el.musicStatus.className = 'p-status' + (cls ? ' ' + cls : '');
+  }
+  function parseYtInput(input) {
+    var raw = String(input || '').trim();
+    if (!raw) return null;
+    if (/^(PL|UU|OLAK5uy_|LL|FL|RD)[A-Za-z0-9_-]{10,}$/.test(raw)) return { kind: 'playlist', listId: raw, videoId: null };
+    if (/^[A-Za-z0-9_-]{11}$/.test(raw)) return { kind: 'video', videoId: raw, listId: null };
+    var u;
+    try { u = new URL(/^[a-z]+:\/\//i.test(raw) ? raw : 'https://' + raw); } catch (e) { return null; }
+    var host = u.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+    if (!(/(^|\.)youtube\.com$/.test(host) || host === 'youtu.be' || host === 'music.youtube.com')) return null;
+    var v = null, list = null;
+    if (host === 'youtu.be') {
+      v = u.pathname.split('/')[1] || null;
+    } else {
+      v = u.searchParams.get('v');
+      if (!v && u.pathname.indexOf('/shorts/') === 0) v = u.pathname.split('/')[2];
+      if (!v && u.pathname.indexOf('/live/') === 0) v = u.pathname.split('/')[2];
+      if (!v && u.pathname.indexOf('/embed/') === 0) v = u.pathname.split('/')[2];
+      list = u.searchParams.get('list');
+    }
+    v = (v && /^[A-Za-z0-9_-]{11}$/.test(v)) ? v : null;
+    list = (list && /^[A-Za-z0-9_-]{10,}$/.test(list)) ? list : null;
+    if (v) return { kind: 'video', videoId: v, listId: list };
+    if (list) return { kind: 'playlist', listId: list, videoId: null };
+    return null;
+  }
+  function ytHasList() { return !!(state.yt && state.yt.listId); }
+  function updateNavButtons() {
+    var has = ytHasList();
+    el.prevBtn.disabled = !has;
+    el.nextBtn.disabled = !has;
+    el.prevBtn.title = has ? '이전 곡' : '재생목록이 없어요';
+    el.nextBtn.title = has ? '다음 곡' : '재생목록이 없어요';
+  }
+  function setAlbumArt(videoId) {
+    if (!videoId) { el.albumArt.hidden = true; return; }
+    var img = new Image();
+    img.onload = function () { if (currentVideoId === videoId) { el.albumArt.src = img.src; el.albumArt.hidden = false; } };
+    img.onerror = function () { el.albumArt.hidden = true; };
+    img.src = 'https://i.ytimg.com/vi/' + videoId + '/mqdefault.jpg';
+  }
+  function resetTrackUi() {
+    currentVideoId = null;
+    ytDur = 0;
+    el.albumArt.hidden = true;
+    el.albumArt.removeAttribute('src');
+    el.trackTitle.textContent = state.yt.kind === 'playlist' ? '유튜브 재생목록' : '유튜브 영상';
+    el.trackArtist.textContent = '불러오는 중…';
+    el.trackTime.textContent = '0:00 / 0:00';
+    el.trackFill.style.width = '0%';
+    el.trackKnob.style.left = '0%';
+    el.trackBar.classList.remove('live');
+    el.playBtn.classList.remove('playing');
+    el.playBtn.setAttribute('aria-label', '재생');
+    ytErrShown = false;
+  }
+  function ensureYtApi() {
+    if (window.YT && window.YT.Player) return Promise.resolve();
+    if (ytApiPromise) return ytApiPromise;
+    ytApiPromise = new Promise(function (resolve, reject) {
+      var done = false;
+      var prev = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = function () {
+        if (typeof prev === 'function') { try { prev(); } catch (e) {} }
+        if (!done) { done = true; resolve(); }
+      };
+      var s = document.createElement('script');
+      s.src = 'https://www.youtube.com/iframe_api';
+      s.async = true;
+      s.onerror = function () { if (!done) { done = true; ytApiPromise = null; ytApiFailed = true; reject(new Error('yt api script failed')); } };
+      document.head.appendChild(s);
+      setTimeout(function () {
+        if (window.YT && window.YT.Player) { if (!done) { done = true; resolve(); } }
+        else if (!done) { done = true; ytApiPromise = null; ytApiFailed = true; reject(new Error('yt api timeout')); }
+      }, 12000);
+    });
+    return ytApiPromise;
+  }
+  function cueSource(src) {
+    if (!ytPlayer || !ytReady) return;
+    try {
+      ytErrShown = false;
+      if (src.kind === 'playlist' && src.listId) {
+        ytPlayer.cuePlaylist({ list: src.listId, listType: 'playlist', index: 0, startSeconds: 0 });
+      } else if (src.videoId) {
+        ytPlayer.cueVideoById({ videoId: src.videoId, startSeconds: 0 });
+      } else if (src.listId) {
+        ytPlayer.cuePlaylist({ list: src.listId, listType: 'playlist', index: 0, startSeconds: 0 });
+      }
+      updateNavButtons();
+    } catch (e) { setMusicStatus('⚠ 플레이어를 준비하지 못했어요', 'err'); }
+  }
+  function initYtPlayer() {
+    if (ytPlayer) return;
+    ensureYtApi().then(function () {
+      if (ytPlayer) return;
+      try {
+        ytPlayer = new window.YT.Player('ytPlayer', {
+          width: 320, height: 180,
+          playerVars: { autoplay: 0, controls: 0, disablekb: 1, fs: 0, playsinline: 1, rel: 0, iv_load_policy: 3, modestbranding: 1, origin: location.origin },
+          events: {
+            onReady: function () {
+              ytReady = true;
+              cueSource(state.yt);
+              if (pendingPlay) { pendingPlay = false; try { ytPlayer.playVideo(); } catch (e) {} }
+            },
+            onStateChange: onYtState,
+            onError: onYtError
+          }
+        });
+      } catch (e) {
+        setMusicStatus('⚠ YouTube 플레이어를 만들지 못했어요', 'err');
+      }
+    }).catch(function () {
+      setMusicStatus('⚠ YouTube를 불러오지 못했어요 · 인터넷 연결을 확인해 주세요', 'err');
+    });
+  }
+  function onYtState(ev) {
+    var st = ev.data;
+    ytStateNum = st;
+    if (st === 1) {
+      ytErrShown = false;
+      pendingPlay = false;
+      el.playBtn.classList.add('playing');
+      el.playBtn.setAttribute('aria-label', '일시정지');
+      setMusicStatus('재생 중', '');
+    } else if (st === 2) {
+      el.playBtn.classList.remove('playing');
+      el.playBtn.setAttribute('aria-label', '재생');
+      if (!ytErrShown) setMusicStatus('일시정지 · ▶를 누르면 이어서 재생돼요', '');
+    } else if (st === 3) {
+      setMusicStatus('버퍼링 중…', '');
+    } else if (st === 5) {
+      el.playBtn.classList.remove('playing');
+      syncTrackMeta(true);
+    } else if (st === 0) {
+      // 한 곡이 끝나면 다음 곡(재생목록) 또는 처음부터 반복
+      var pl = null;
+      try { pl = ytPlayer.getPlaylist ? ytPlayer.getPlaylist() : null; } catch (e) {}
+      if (pl && pl.length > 1) { try { ytPlayer.nextVideo(); ytPlayer.playVideo(); } catch (e) {} }
+      else { try { ytPlayer.seekTo(0, true); ytPlayer.playVideo(); } catch (e) {} }
+    }
+  }
+  function onYtError(ev) {
+    var code = ev && ev.data;
+    var msg = '재생 중 문제가 생겼어요.';
+    if (code === 100) msg = '영상을 찾을 수 없어요 · 주소를 확인해 주세요';
+    else if (code === 101 || code === 150) msg = '이 영상은 다른 사이트에서 재생하도록 허용되지 않았어요';
+    else if (code === 2) msg = '주소가 올바르지 않아요';
+    else if (code === 5) msg = '이 기기에서 재생할 수 없는 형식이에요';
+    ytErrShown = true;
+    setMusicStatus('⚠ ' + msg, 'err');
+  }
+  function syncTrackMeta(force) {
+    if (!ytPlayer || !ytReady) return;
+    var data = null;
+    try { data = ytPlayer.getVideoData ? ytPlayer.getVideoData() : null; } catch (e) {}
+    if (!data || !data.video_id) return;
+    if (data.video_id !== currentVideoId || force) {
+      currentVideoId = data.video_id;
+      ytErrShown = false;
+      el.trackTitle.textContent = data.title || 'YouTube';
+      el.trackTitle.title = data.title || '';
+      var authorFallback = (state.yt && state.yt.kind === 'playlist' && !state.yt.raw) ? 'Lofi Girl' : 'YouTube';
+      el.trackArtist.textContent = data.author || authorFallback;
+      setAlbumArt(data.video_id);
+    }
+  }
+  function fmtTime(s) {
+    s = Math.max(0, Math.floor(Number(s) || 0));
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    if (h > 0) return h + ':' + pad2(m) + ':' + pad2(sec);
+    return m + ':' + pad2(sec);
+  }
+  function updateProgress(cur, dur) {
+    if (!(dur > 0)) {
+      el.trackBar.classList.add('live');
+      el.trackFill.style.width = '100%';
+      el.trackTime.textContent = 'LIVE';
+      el.trackBar.setAttribute('aria-valuenow', '100');
+      return;
+    }
+    el.trackBar.classList.remove('live');
+    ytDur = dur;
+    var pct = Math.max(0, Math.min(100, (cur / dur) * 100));
+    el.trackFill.style.width = pct + '%';
+    el.trackKnob.style.left = pct + '%';
+    el.trackTime.textContent = fmtTime(cur) + ' / ' + fmtTime(dur);
+    el.trackBar.setAttribute('aria-valuenow', String(Math.round(pct)));
+  }
+  function pollYt() {
+    if (!ytPlayer || !ytReady) return;
+    syncTrackMeta(false);
+    try {
+      var st = ytPlayer.getPlayerState ? ytPlayer.getPlayerState() : -1;
+      var dur = ytPlayer.getDuration ? ytPlayer.getDuration() : 0;
+      var cur = ytPlayer.getCurrentTime ? ytPlayer.getCurrentTime() : 0;
+      if (!seeking) updateProgress(cur, dur);
+      el.playBtn.classList.toggle('playing', st === 1 || st === 3);
+      el.playBtn.setAttribute('aria-label', (st === 1 || st === 3) ? '일시정지' : '재생');
+    } catch (e) {}
+  }
+  function applyYtSource() {
+    resetTrackUi();
+    setMusicStatus('▶ 눌러서 재생 · 첫 터치가 필요해요', '');
+    updateNavButtons();
+    if (ytPlayer && ytReady) cueSource(state.yt);
+    else if (ytApiFailed) { ytApiFailed = false; ytApiPromise = null; initYtPlayer(); }
+  }
+  el.playBtn.addEventListener('click', function () {
+    if (!ytPlayer || !ytReady) {
+      pendingPlay = true;
+      setMusicStatus('플레이어를 준비하는 중…', '');
+      if (ytApiFailed) { ytApiFailed = false; ytApiPromise = null; }
+      initYtPlayer();
+      return;
+    }
+    try {
+      var st = ytPlayer.getPlayerState();
+      if (st === 1 || st === 3) ytPlayer.pauseVideo();
+      else ytPlayer.playVideo();
+    } catch (e) {}
+  });
+  el.nextBtn.addEventListener('click', function () {
+    if (!ytPlayer || !ytReady || !ytHasList()) return;
+    try {
+      var pl = ytPlayer.getPlaylist ? ytPlayer.getPlaylist() : null;
+      if (pl && pl.length) { ytPlayer.nextVideo(); ytPlayer.playVideo(); }
+      else { ytPlayer.loadPlaylist({ list: state.yt.listId, listType: 'playlist', index: 0 }); ytPlayer.playVideo(); }
+    } catch (e) {}
+  });
+  el.prevBtn.addEventListener('click', function () {
+    if (!ytPlayer || !ytReady || !ytHasList()) return;
+    try {
+      var pl = ytPlayer.getPlaylist ? ytPlayer.getPlaylist() : null;
+      if (pl && pl.length) { ytPlayer.previousVideo(); ytPlayer.playVideo(); }
+      else { ytPlayer.loadPlaylist({ list: state.yt.listId, listType: 'playlist', index: 0 }); ytPlayer.playVideo(); }
+    } catch (e) {}
+  });
+  function barRatio(clientX) {
+    var r = el.trackBar.getBoundingClientRect();
+    if (!r.width) return 0;
+    return Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+  }
+  function barPreview(ratio) {
+    el.trackFill.style.width = (ratio * 100) + '%';
+    el.trackKnob.style.left = (ratio * 100) + '%';
+  }
+  var seekRatio = 0;
+  el.trackBar.addEventListener('pointerdown', function (e) {
+    if (!ytPlayer || !ytReady) return;
+    var dur = 0;
+    try { dur = ytPlayer.getDuration(); } catch (err) {}
+    if (!(dur > 0)) return;
+    seeking = true;
+    seekRatio = barRatio(e.clientX);
+    el.trackBar.classList.add('dragging');
+    try { el.trackBar.setPointerCapture(e.pointerId); } catch (err) {}
+    barPreview(seekRatio);
+    el.trackTime.textContent = fmtTime(seekRatio * dur) + ' / ' + fmtTime(dur);
+    e.preventDefault();
+  });
+  el.trackBar.addEventListener('pointermove', function (e) {
+    if (!seeking) return;
+    var dur = 0;
+    try { dur = ytPlayer.getDuration(); } catch (err) {}
+    if (!(dur > 0)) return;
+    seekRatio = barRatio(e.clientX);
+    barPreview(seekRatio);
+    el.trackTime.textContent = fmtTime(seekRatio * dur) + ' / ' + fmtTime(dur);
+  });
+  function endSeek(e) {
+    if (!seeking) return;
+    seeking = false;
+    el.trackBar.classList.remove('dragging');
+    var dur = 0;
+    try { dur = ytPlayer.getDuration(); } catch (err) {}
+    if (dur > 0) {
+      try { ytPlayer.seekTo(Math.max(0, Math.min(dur - 0.3, seekRatio * dur)), true); } catch (err) {}
+    }
+  }
+  el.trackBar.addEventListener('pointerup', endSeek);
+  el.trackBar.addEventListener('pointercancel', endSeek);
+  el.trackBar.addEventListener('keydown', function (e) {
+    if (!ytPlayer || !ytReady) return;
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    try {
+      var dur = ytPlayer.getDuration();
+      if (!(dur > 0)) return;
+      var cur = ytPlayer.getCurrentTime();
+      var next = Math.max(0, Math.min(dur - 0.3, cur + (e.key === 'ArrowRight' ? 5 : -5)));
+      ytPlayer.seekTo(next, true);
+      updateProgress(next, dur);
+      e.preventDefault();
+    } catch (err) {}
+  });
+
+  // YT 설정 UI
+  function renderYtSettingsStatus(text, cls) {
+    el.ytStatus.className = 'status-line' + (cls ? ' ' + cls : '');
+    if (text) { el.ytStatus.textContent = text; return; }
+    if (state.yt.kind === 'playlist') el.ytStatus.textContent = '기본 재생목록: Lofi Girl · Study Sessions (로파이 공부 음악)';
+    else if (state.yt.listId) el.ytStatus.textContent = '영상 1개 + 재생목록 연결됨 · 다음 곡을 누르면 재생목록으로 이어져요';
+    else el.ytStatus.textContent = '영상 1개 모드 · 이전/다음 곡 버튼은 재생목록이 있을 때만 켜져요';
+  }
+
+  // ------------------------------------------------------------------
+  // 화면 꺼짐 방지(Wake Lock) · 전체화면
+  // ------------------------------------------------------------------
+  var wakeLock = null, wakeState = 'off', wakeBusy = false, wakeLastTry = 0;
+  function updateWakeUi(st) {
+    if (st) wakeState = st;
+    var active = wakeState === 'on';
+    el.wakeBtn.classList.toggle('active', active);
+    el.wakeBtn.classList.toggle('hint', wakeState === 'need-tap' && state.wakePref);
+    var tip;
+    if (!('wakeLock' in navigator)) tip = '이 브라우저는 화면 꺼짐 방지를 지원하지 않아요';
+    else if (!state.wakePref) tip = '화면 꺼짐 방지 꺼짐 · 눌러서 켜기';
+    else if (active) tip = '화면 켜짐 유지 중 · 눌러서 끄기';
+    else if (wakeState === 'need-tap') tip = '화면을 한 번 탭하면 켜짐 유지가 시작돼요';
+    else tip = '화면 꺼짐 방지 준비 중…';
+    el.wakeBtn.title = tip;
+    el.wakeBtn.setAttribute('aria-label', tip);
+    el.wakeBtn.setAttribute('aria-pressed', String(active));
+  }
+  function requestWake() {
+    if (!('wakeLock' in navigator)) { updateWakeUi('unsupported'); return Promise.resolve(false); }
+    if (!state.wakePref) return Promise.resolve(false);
+    if (document.visibilityState !== 'visible') return Promise.resolve(false);
+    if (wakeLock && !wakeLock.released) { updateWakeUi('on'); return Promise.resolve(true); }
+    if (wakeBusy) return Promise.resolve(false);
+    if (Date.now() - wakeLastTry < 1500) return Promise.resolve(false);
+    wakeBusy = true; wakeLastTry = Date.now();
+    return navigator.wakeLock.request('screen').then(function (lock) {
+      wakeBusy = false;
+      wakeLock = lock;
+      lock.addEventListener('release', function () {
+        if (wakeLock === lock) wakeLock = null;
+        if (state.wakePref && document.visibilityState === 'visible') updateWakeUi('need-tap');
+        else updateWakeUi('off');
+      });
+      updateWakeUi('on');
+      return true;
+    }).catch(function () {
+      wakeBusy = false;
+      updateWakeUi('need-tap');
+      return false;
+    });
+  }
+  el.wakeBtn.addEventListener('click', function () {
+    if (!('wakeLock' in navigator)) { toast('이 브라우저는 화면 꺼짐 방지를 지원하지 않아요'); return; }
+    if (state.wakePref) {
+      state.wakePref = false;
+      store.set('wake', false);
+      var lock = wakeLock;
+      wakeLock = null;
+      if (lock && !lock.released) { try { lock.release(); } catch (e) {} }
+      updateWakeUi('off');
+      toast('화면 꺼짐 방지를 껐어요');
+    } else {
+      state.wakePref = true;
+      store.set('wake', true);
+      wakeLastTry = 0;
+      requestWake().then(function (ok) {
+        toast(ok ? '화면이 꺼지지 않고 계속 켜져 있어요' : '화면을 한 번 더 탭하면 켜짐 유지가 시작돼요');
+      });
+    }
+  });
+  document.addEventListener('pointerdown', function () {
+    if (state.wakePref && !wakeLock && document.visibilityState === 'visible') requestWake();
+  }, { passive: true });
+
+  function updateFsUi() {
+    var on = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    el.fsBtn.classList.toggle('active', on);
+    var tip = on ? '전체화면 종료' : '전체화면';
+    el.fsBtn.title = tip;
+    el.fsBtn.setAttribute('aria-label', tip);
+  }
+  el.fsBtn.addEventListener('click', function () {
+    var elDoc = document.documentElement;
+    var on = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    try {
+      if (!on) {
+        var req = elDoc.requestFullscreen || elDoc.webkitRequestFullscreen;
+        if (!req) { toast('이 브라우저는 전체화면을 지원하지 않아요'); return; }
+        var p = req.call(elDoc);
+        if (p && p.catch) p.catch(function () { toast('전체화면을 켤 수 없어요'); });
+      } else {
+        var exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) { var q = exit.call(document); if (q && q.catch) q.catch(function () {}); }
+      }
+    } catch (e) { toast('전체화면을 바꿀 수 없어요'); }
+  });
+  document.addEventListener('fullscreenchange', updateFsUi);
+  document.addEventListener('webkitfullscreenchange', updateFsUi);
+
+  // ------------------------------------------------------------------
+  // 설정 모달
+  // ------------------------------------------------------------------
+  function buildHourSelects() {
+    for (var h = 0; h < 24; h++) {
+      var label = pad2(h) + ':00';
+      var o1 = document.createElement('option'); o1.value = String(h); o1.textContent = label;
+      var o2 = document.createElement('option'); o2.value = String(h); o2.textContent = label;
+      el.dayStartSel.appendChild(o1);
+      el.nightStartSel.appendChild(o2);
+    }
+  }
+  function openSettings() {
+    el.setIs24.checked = state.is24;
+    el.setSecs.checked = state.showSecs;
+    el.dayStartSel.value = String(state.dayStart);
+    el.nightStartSel.value = String(state.nightStart);
+    el.dimRange.value = String(state.brightness);
+    el.dimVal.textContent = state.brightness + '%';
+    el.icsInput.value = state.icsUrl || '';
+    el.ytInput.value = (state.yt && state.yt.raw) ? state.yt.raw : '';
+    gpsNote = null;
+    renderGpsUi();
+    renderIcsStatus();
+    renderYtSettingsStatus();
+    openModal(el.settingsModal);
+  }
+  el.settingsBtn.addEventListener('click', openSettings);
+  el.settingsClose.addEventListener('click', function () { closeModal(el.settingsModal); });
+
+  el.setIs24.addEventListener('change', function () {
+    state.is24 = el.setIs24.checked; store.set('is24', state.is24);
+    lastSecStamp = null; tick();
+  });
+  el.setSecs.addEventListener('change', function () {
+    state.showSecs = el.setSecs.checked; store.set('secs', state.showSecs);
+    lastSecStamp = null; tick();
+  });
+  function onHourChange(which) {
+    var ds = parseInt(el.dayStartSel.value, 10);
+    var ns = parseInt(el.nightStartSel.value, 10);
+    if (ds === ns) {
+      toast('낮 시작과 밤 시작 시각은 달라야 해요');
+      el.dayStartSel.value = String(state.dayStart);
+      el.nightStartSel.value = String(state.nightStart);
+      return;
+    }
+    state.dayStart = ds; state.nightStart = ns;
+    store.set('dayStart', ds); store.set('nightStart', ns);
+    applyTheme(seoulParts());
+  }
+  el.dayStartSel.addEventListener('change', function () { onHourChange('day'); });
+  el.nightStartSel.addEventListener('change', function () { onHourChange('night'); });
+  el.dimRange.addEventListener('input', function () {
+    state.brightness = clamp(el.dimRange.value, 30, 100, 70);
+    el.dimVal.textContent = state.brightness + '%';
+    store.set('brightness', state.brightness);
+    applyDim();
+  });
+
+  // 위치 · 날씨 설정
+  el.gpsSwitch.addEventListener('change', function () {
+    if (el.gpsSwitch.checked) {
+      locateNow().then(function (ok) {
+        if (ok) toast('현재 위치 기준으로 날씨를 불러왔어요');
+        else if (state.locMode !== 'gps') renderGpsUi();
+      });
+    } else {
+      setFixedLocation();
+      toast('인천 효성동 기준으로 표시해요');
+    }
+  });
+  el.btnGpsNow.addEventListener('click', function () {
+    locateNow().then(function (ok) {
+      if (ok) toast('현재 위치 기준으로 날씨를 불러왔어요');
+    });
+  });
+
+  // 캘린더 설정
+  el.btnIcsSave.addEventListener('click', function () {
+    var url = normalizeIcsUrl(el.icsInput.value);
+    if (!url) {
+      state.icsStatus = { state: 'error', message: 'https:// 로 시작하는 iCal(.ics) 주소를 넣어 주세요.' };
+      renderIcsStatus();
+      toast('주소를 확인해 주세요');
+      return;
+    }
+    var changed = url !== state.icsUrl;
+    state.icsUrl = url;
+    store.set('icsUrl', url);
+    el.icsInput.value = url;
+    if (changed) {
+      state.icsCache = null; state.icsAt = 0; store.set('icsCache', null);
+      renderSchedule(seoulParts(), true);
+    }
+    syncIcs('user');
+  });
+  el.btnIcsSync.addEventListener('click', function () {
+    if (!state.icsUrl) { state.icsStatus = { state: 'error', message: '먼저 구글 캘린더 주소를 넣고 저장해 주세요.' }; renderIcsStatus(); return; }
+    syncIcs('user');
+  });
+  el.btnIcsClear.addEventListener('click', function () {
+    state.icsUrl = ''; store.set('icsUrl', '');
+    state.icsCache = null; state.icsAt = 0; store.set('icsCache', null);
+    state.icsStatus = { state: 'idle', message: '' };
+    el.icsInput.value = '';
+    renderIcsStatus(); renderCardNote();
+    renderSchedule(seoulParts(), true);
+    toast('캘린더 연동을 해제했어요');
+  });
+
+  // 유튜브 설정
+  el.btnYtSave.addEventListener('click', function () {
+    var parsed = parseYtInput(el.ytInput.value);
+    if (!parsed) {
+      renderYtSettingsStatus('유튜브 영상·재생목록 주소를 인식하지 못했어요. 예: https://music.youtube.com/watch?v=...', 'err');
+      toast('유튜브 주소를 확인해 주세요');
+      return;
+    }
+    state.yt = { kind: parsed.kind, listId: parsed.listId || null, videoId: parsed.videoId || null, raw: el.ytInput.value.trim() };
+    store.set('yt', state.yt);
+    applyYtSource();
+    renderYtSettingsStatus('적용됐어요 · 대시보드 카드의 ▶를 눌러 재생해 보세요', 'ok');
+    toast('유튜브 소스를 적용했어요 · ▶를 눌러 재생');
+  });
+  el.btnYtReset.addEventListener('click', function () {
+    state.yt = Object.assign({}, YT_DEFAULT);
+    store.set('yt', state.yt);
+    el.ytInput.value = '';
+    applyYtSource();
+    renderYtSettingsStatus('기본 로파이 재생목록으로 되돌렸어요', 'ok');
+    toast('기본 재생목록으로 되돌렸어요');
+  });
+
+  // ------------------------------------------------------------------
+  // 화면 전환 · 연결 상태 · 초기화
+  // ------------------------------------------------------------------
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') {
+      lastSecStamp = null;
+      tick();
+      if (state.wakePref && !wakeLock) { wakeLastTry = 0; requestWake(); }
+      if (Date.now() - state.weatherAt > WEATHER_REFRESH_MS) refreshWeather(false);
+      if (state.icsUrl && Date.now() - state.icsAt > 30 * 60 * 1000) syncIcs('auto');
+    }
+  });
+  window.addEventListener('online', function () {
+    if (Date.now() - state.weatherAt > WEATHER_REFRESH_MS) refreshWeather(false);
+    if (state.icsUrl && Date.now() - state.icsAt > 30 * 60 * 1000) syncIcs('auto');
+  });
+
+  function initWeather() {
+    var loc = activeLocation();
+    var wc = store.get('weatherCache', null);
+    if (wc && wc.key === locKey(loc) && wc.data && (Date.now() - (wc.at || 0)) < 24 * 3600 * 1000) {
+      state.weather = wc.data;
+      state.weatherAt = wc.at || 0;
+      state.weatherErr = false;
+    }
+    renderWeather();
+    refreshWeather(false);
+    setInterval(function () {
+      if (document.visibilityState === 'visible') refreshWeather(false);
+    }, WEATHER_REFRESH_MS);
+    if (state.locMode === 'gps' && state.gpsPlace) {
+      getGpsPermission().then(function (perm) {
+        if (perm === 'granted' && Date.now() - (state.gpsPlace.at || 0) > 10 * 60 * 1000) locateNow();
+      });
+    }
+  }
+
+  function initIcs() {
+    renderCardNote();
+    renderSchedule(seoulParts(), true);
+    if (state.icsUrl) {
+      if (!state.icsCache || Date.now() - state.icsAt > 30 * 60 * 1000) {
+        setTimeout(function () { syncIcs('auto'); }, 1500);
+      }
+      setInterval(function () {
+        if (document.visibilityState === 'visible' && state.icsUrl && Date.now() - state.icsAt > ICS_REFRESH_MS) syncIcs('auto');
+      }, 60 * 1000);
+    }
+  }
+
+  function initSw() {
+    if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+      window.addEventListener('load', function () {
+        setTimeout(function () {
+          navigator.serviceWorker.register('./sw.js').catch(function () {});
+        }, 800);
+      });
+    }
+  }
+
+  function init() {
+    buildHourSelects();
+    renderThemeSeg();
+    applyTheme(seoulParts());
+    tick();
+    setInterval(tick, 200);
+
+    renderTodos();
+    initWeather();
+    initIcs();
+
+    updateNavButtons();
+    updateWakeUi('off');
+    updateFsUi();
+    setTimeout(function () { requestWake(); }, 400);
+    setTimeout(function () { initYtPlayer(); }, 700);
+    setInterval(pollYt, 500);
+    initSw();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

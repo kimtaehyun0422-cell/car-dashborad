@@ -1,0 +1,19 @@
+{
+  "name": "인천 효성동 대시보드",
+  "short_name": "효성동 시계",
+  "description": "인천 효성동 기준 태블릿 탁상 시계 · 날씨 · 일정 · 유튜브 뮤직 · 할 일 대시보드",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#FAF8F4",
+  "theme_color": "#FAF8F4",
+  "lang": "ko",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

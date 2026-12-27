@@ -1,0 +1,1080 @@
+<!doctype html>
+<html lang="ko" data-theme="day">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>인천 효성동 대시보드</title>
+<meta name="description" content="인천 효성동 기준 태블릿 탁상 시계 · 날씨 · 일정 · 유튜브 뮤직 · 할 일 대시보드">
+<meta name="theme-color" content="#FAF8F4">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="효성동 시계">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" type="image/svg+xml" href="./icon.svg">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<style>
+@font-face {
+  font-family: 'Gmarket Sans';
+  src: url('./GmarketSansMedium.woff') format('woff');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Gmarket Sans';
+  src: url('./GmarketSansBold.woff') format('woff');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --bg: #FAF8F4;
+  --bg-tint: #F5EDE1;
+  --card: #FFFEFC;
+  --card-border: rgba(120, 95, 60, .09);
+  --text: #26221D;
+  --text-soft: #544D44;
+  --muted: #8E857A;
+  --pill: #F4E8D4;
+  --pill-text: #3B3025;
+  --chip: #F5ECDC;
+  --chip-text: #8A6740;
+  --chip-hot-bg: #C9975B;
+  --chip-hot-text: #FFF9EF;
+  --accent: #C9975B;
+  --accent-ink: #FFFFFF;
+  --track: #EFE6D8;
+  --ring: rgba(201, 151, 91, .38);
+  --check: #7D9B79;
+  --check-border: #C9C2B6;
+  --danger: #C4705F;
+  --control-bg: rgba(255, 255, 255, .74);
+  --control-border: rgba(120, 95, 60, .12);
+  --shadow: 0 10px 28px rgba(130, 95, 45, .09), 0 1px 2px rgba(130, 95, 45, .05);
+  --shadow-sm: 0 3px 10px rgba(130, 95, 45, .08);
+  --input-bg: #F6F1E8;
+  --hover: rgba(150, 120, 80, .07);
+  --backdrop: rgba(30, 24, 16, .38);
+  --sheet: #FFFDF9;
+}
+[data-theme="night"] {
+  --bg: #16171A;
+  --bg-tint: #1D1B18;
+  --card: #212327;
+  --card-border: rgba(255, 255, 255, .075);
+  --text: #F2ECE3;
+  --text-soft: #CFC7BB;
+  --muted: #978F85;
+  --pill: #2C2823;
+  --pill-text: #F3E7D2;
+  --chip: #302B25;
+  --chip-text: #E0B583;
+  --chip-hot-bg: #D9A66C;
+  --chip-hot-text: #1E1A15;
+  --accent: #E0B07F;
+  --accent-ink: #1E1A15;
+  --track: #34373D;
+  --ring: rgba(224, 176, 127, .38);
+  --check: #8FB18A;
+  --check-border: #5B564F;
+  --danger: #E08B79;
+  --control-bg: rgba(255, 255, 255, .055);
+  --control-border: rgba(255, 255, 255, .08);
+  --shadow: 0 14px 32px rgba(0, 0, 0, .36), 0 1px 0 rgba(255, 255, 255, .035) inset;
+  --shadow-sm: 0 3px 10px rgba(0, 0, 0, .3);
+  --input-bg: #2A2C31;
+  --hover: rgba(255, 255, 255, .05);
+  --backdrop: rgba(0, 0, 0, .58);
+  --sheet: #212327;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html { height: 100%; background: var(--bg); }
+body {
+  margin: 0;
+  min-height: 100%;
+  color: var(--text);
+  font-family: 'Gmarket Sans', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
+  font-weight: 500;
+  background:
+    radial-gradient(1100px 640px at 10% 4%, var(--bg-tint), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  transition: background-color .35s ease, color .35s ease;
+  overflow: hidden;
+}
+button, input, select { font-family: inherit; }
+button { -webkit-user-select: none; user-select: none; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.app {
+  height: 100dvh;
+  width: 100%;
+  padding: clamp(16px, 2.2vw, 40px) clamp(18px, 3vw, 56px);
+  display: grid;
+  grid-template-columns: minmax(0, 1.14fr) minmax(0, 0.9fr);
+  column-gap: clamp(18px, 3.2vw, 56px);
+  align-items: stretch;
+}
+
+/* ------------------------- left: clock & weather ------------------------- */
+.left {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding-left: clamp(0px, 2.2vw, 36px);
+}
+.clock {
+  display: flex;
+  align-items: baseline;
+  gap: clamp(5px, 0.85vw, 16px);
+  line-height: .88;
+  letter-spacing: -0.025em;
+  color: var(--text);
+  white-space: nowrap;
+}
+.clock .time {
+  font-weight: 700;
+  font-size: clamp(72px, 13.4vw, 250px);
+  font-feature-settings: 'tnum';
+  white-space: nowrap;
+}
+.clock .sec {
+  font-size: .32em;
+  font-weight: 700;
+  color: var(--muted);
+  margin-left: .04em;
+  letter-spacing: 0;
+  font-feature-settings: 'tnum';
+}
+.clock .ampm {
+  font-size: clamp(21px, 3.2vw, 56px);
+  font-weight: 700;
+  letter-spacing: .01em;
+  color: var(--text-soft);
+}
+.date {
+  margin-top: clamp(8px, 1.7vh, 18px);
+  font-size: clamp(16px, 1.95vw, 30px);
+  color: var(--text-soft);
+  letter-spacing: .02em;
+}
+.weather {
+  margin-top: clamp(12px, 2.3vh, 26px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: clamp(7px, 1.2vh, 13px);
+  min-width: 0;
+  max-width: 100%;
+}
+.weather-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: .42em;
+  max-width: 100%;
+  padding: .5em 1.05em .54em;
+  border-radius: 999px;
+  background: var(--pill);
+  color: var(--pill-text);
+  border: none;
+  font-weight: 700;
+  font-size: clamp(14px, 1.72vw, 25px);
+  letter-spacing: -0.005em;
+  line-height: 1.25;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .35) inset, 0 3px 10px rgba(150, 110, 60, .08);
+  transition: transform .15s ease, background-color .35s ease, color .35s ease;
+}
+.weather-pill:active { transform: scale(.985); }
+.weather-pill .w-emoji { line-height: 1; }
+.weather-pill .w-sep { opacity: .5; }
+.weather-sub {
+  font-size: clamp(11.5px, 1.08vw, 16px);
+  color: var(--muted);
+  letter-spacing: .01em;
+  padding-left: .25em;
+  line-height: 1.4;
+  max-width: 100%;
+}
+
+/* ------------------------- right: controls & cards ------------------------- */
+.right {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(9px, 1.6vh, 16px);
+  min-width: 0;
+  min-height: 0;
+}
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: clamp(6px, .65vw, 10px);
+  flex-wrap: wrap;
+}
+.theme-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--control-bg);
+  border: 1px solid var(--control-border);
+  box-shadow: var(--shadow-sm);
+  gap: 2px;
+}
+.theme-seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: clamp(11px, .9vw, 13.5px);
+  padding: clamp(4px, .48vw, 7px) clamp(7px, .8vw, 12px);
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  line-height: 1.15;
+  white-space: nowrap;
+  transition: background-color .2s ease, color .2s ease;
+}
+.theme-seg button svg { width: 1.2em; height: 1.2em; }
+.theme-seg button[aria-pressed="true"] { background: var(--pill); color: var(--pill-text); box-shadow: 0 2px 6px rgba(130, 95, 45, .14); }
+.icon-btn {
+  width: clamp(34px, 3vw, 42px);
+  height: clamp(34px, 3vw, 42px);
+  border-radius: 50%;
+  border: 1px solid var(--control-border);
+  background: var(--control-bg);
+  color: var(--text);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  padding: 0;
+  transition: background-color .2s ease, color .2s ease, transform .15s ease, border-color .2s ease;
+  flex: none;
+}
+.icon-btn svg { width: 46%; height: 46%; }
+.icon-btn:active { transform: scale(.94); }
+.icon-btn.active { background: var(--pill); color: var(--accent); border-color: var(--ring); }
+.icon-btn.hint { animation: pulse 2.4s ease-in-out infinite; }
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 0 0 0 var(--ring), var(--shadow-sm); }
+  50% { box-shadow: 0 0 0 6px transparent, var(--shadow-sm); }
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: clamp(18px, 1.9vw, 28px);
+  padding: clamp(12px, 1.5vw, 22px) clamp(14px, 1.7vw, 24px);
+  box-shadow: var(--shadow);
+  min-width: 0;
+  transition: background-color .35s ease, border-color .35s ease;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: clamp(5px, .8vh, 10px);
+}
+.card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: .45em;
+  font-size: clamp(13px, 1.18vw, 17px);
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.card-title svg { width: 1.18em; height: 1.18em; color: var(--text-soft); flex: none; }
+.head-actions { display: inline-flex; align-items: center; gap: 6px; }
+.text-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: clamp(10.5px, .9vw, 12.5px);
+  padding: 4px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.text-btn:active { color: var(--text); }
+.mini-btn {
+  width: clamp(26px, 2.2vw, 32px);
+  height: clamp(26px, 2.2vw, 32px);
+  border-radius: 50%;
+  border: none;
+  background: var(--chip);
+  color: var(--chip-text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  transition: transform .15s ease;
+  flex: none;
+}
+.mini-btn svg { width: 56%; height: 56%; }
+.mini-btn:active { transform: scale(.92); }
+
+/* schedule card */
+.ev-list {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(4px, .7vh, 9px);
+  max-height: clamp(94px, 21vh, 196px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--track) transparent;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+.ev-row {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, .9vw, 12px);
+  min-height: clamp(26px, 3.4vh, 32px);
+  padding: 1px 3px;
+  border-radius: 10px;
+  cursor: pointer;
+  flex: none;
+}
+.ev-row:hover { background: var(--hover); }
+.ev-chip {
+  flex: none;
+  min-width: clamp(42px, 3.8vw, 54px);
+  text-align: center;
+  padding: clamp(2px, .35vh, 4px) 8px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--chip-text);
+  font-weight: 700;
+  font-size: clamp(10.5px, .95vw, 13.5px);
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.ev-chip.hot { background: var(--chip-hot-bg); color: var(--chip-hot-text); }
+.ev-title {
+  flex: 1;
+  min-width: 0;
+  font-size: clamp(13px, 1.18vw, 17px);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ev-time {
+  flex: none;
+  font-size: clamp(10.5px, .95vw, 13px);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.empty-note {
+  color: var(--muted);
+  font-size: clamp(11.5px, 1vw, 14px);
+  padding: 4px 2px 2px;
+  line-height: 1.5;
+}
+.card-note {
+  margin-top: 6px;
+  font-size: clamp(10.5px, .9vw, 12.5px);
+  color: var(--danger);
+  line-height: 1.4;
+}
+
+/* music card */
+.music-card { padding-top: clamp(12px, 1.45vw, 20px); padding-bottom: clamp(10px, 1.25vw, 17px); }
+.player { display: flex; align-items: center; gap: clamp(12px, 1.35vw, 20px); min-width: 0; }
+.album {
+  position: relative;
+  flex: none;
+  width: clamp(72px, 7.6vw, 112px);
+  aspect-ratio: 1;
+  border-radius: clamp(12px, 1.25vw, 20px);
+  overflow: hidden;
+  box-shadow: 0 6px 18px rgba(120, 80, 40, .22);
+  background: linear-gradient(140deg, #EACEA8 0%, #CA9A67 55%, #8E6238 100%);
+}
+.album img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 2; display: block; }
+.album img[hidden] { display: none; }
+.album-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 248, 235, .92);
+  font-size: clamp(26px, 2.6vw, 42px);
+  font-weight: 700;
+  background:
+    radial-gradient(circle at 74% 26%, rgba(255, 240, 200, .75) 0 12%, transparent 13%),
+    radial-gradient(circle at 30% 80%, rgba(90, 55, 25, .4), transparent 55%),
+    linear-gradient(140deg, #EACEA8 0%, #CA9A67 55%, #8E6238 100%);
+}
+.yt-badge {
+  position: absolute;
+  left: 6%;
+  bottom: 6%;
+  z-index: 3;
+  width: 24%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #FF0000;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .28), 0 0 0 2px rgba(255, 255, 255, .55);
+}
+.yt-badge svg { width: 48%; height: 48%; color: #fff; }
+.p-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.p-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.p-title {
+  flex: 1;
+  min-width: 0;
+  font-size: clamp(14px, 1.32vw, 19px);
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.p-time { flex: none; font-size: clamp(10px, .86vw, 12.5px); color: var(--muted); white-space: nowrap; }
+.p-sub {
+  margin-top: 1px;
+  font-size: clamp(11px, .98vw, 14px);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: 1.25em;
+}
+.p-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(14px, 1.7vw, 26px);
+  margin: clamp(4px, .7vh, 9px) 0 clamp(4px, .6vh, 8px);
+}
+.p-btn {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 50%;
+  transition: transform .12s ease, opacity .2s ease;
+}
+.p-btn svg { width: clamp(15px, 1.4vw, 20px); height: clamp(15px, 1.4vw, 20px); display: block; }
+.p-btn:active { transform: scale(.9); }
+.p-btn:disabled { opacity: .25; cursor: default; }
+.p-btn.play {
+  width: clamp(34px, 3.2vw, 46px);
+  height: clamp(34px, 3.2vw, 46px);
+  background: var(--chip);
+  color: var(--text);
+  box-shadow: 0 3px 10px rgba(130, 95, 45, .14);
+}
+.p-btn.play svg { width: 44%; height: 44%; }
+.p-btn.play .pauseIcon { display: none; }
+.p-btn.play.playing .playIcon { display: none; }
+.p-btn.play.playing .pauseIcon { display: block; }
+.p-bar {
+  position: relative;
+  height: clamp(4px, .46vw, 6px);
+  border-radius: 999px;
+  background: var(--track);
+  cursor: pointer;
+  margin: 5px 0 3px;
+  touch-action: none;
+}
+.p-bar::before { content: ''; position: absolute; inset: -10px 0; }
+.p-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; border-radius: 999px; background: var(--accent); transition: width .25s linear; }
+.p-knob {
+  position: absolute;
+  top: 50%;
+  left: 0%;
+  width: clamp(10px, .9vw, 13px);
+  height: clamp(10px, .9vw, 13px);
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .2);
+  transition: left .25s linear;
+}
+.p-bar.dragging .p-fill, .p-bar.dragging .p-knob { transition: none; }
+.p-bar.live .p-fill { width: 100% !important; opacity: .55; transition: none; }
+.p-bar.live .p-knob { display: none; }
+.p-status {
+  margin-top: 1px;
+  font-size: clamp(10px, .86vw, 12px);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: 1.3em;
+  line-height: 1.3;
+}
+.p-status.err { color: var(--danger); }
+
+/* todo card */
+.todo-list {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(2px, .45vh, 6px);
+  max-height: clamp(76px, 16vh, 152px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--track) transparent;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+.todo {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, .8vw, 11px);
+  padding: clamp(2px, .4vh, 5px) 0;
+  min-height: clamp(26px, 3.2vh, 32px);
+  flex: none;
+}
+.check {
+  flex: none;
+  width: clamp(19px, 1.65vw, 23px);
+  height: clamp(19px, 1.65vw, 23px);
+  border-radius: clamp(5px, .5vw, 7px);
+  border: 1.6px solid var(--check-border);
+  background: transparent;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  color: transparent;
+  transition: background-color .2s ease, border-color .2s ease;
+}
+.check svg { width: 68%; height: 68%; }
+.todo.done .check { background: var(--check); border-color: var(--check); color: #fff; }
+.todo-text {
+  flex: 1;
+  min-width: 0;
+  font-size: clamp(13px, 1.18vw, 17px);
+  color: var(--text);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  line-height: 1.32;
+}
+.todo.done .todo-text {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: var(--muted);
+}
+.todo-del {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  opacity: .4;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+}
+.todo-del svg { width: 13px; height: 13px; }
+.todo:hover .todo-del, .todo-del:focus-visible { opacity: .9; }
+.todo-del:active { color: var(--danger); }
+.todo-form { display: flex; align-items: center; gap: 8px; margin-top: clamp(5px, .8vh, 10px); }
+.todo-input {
+  flex: 1;
+  min-width: 0;
+  border: 1.5px solid transparent;
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: clamp(12.5px, 1.1vw, 16px);
+  padding: .55em .9em;
+  border-radius: 12px;
+  outline: none;
+  transition: border-color .2s ease, background-color .35s ease;
+}
+.todo-input::placeholder { color: var(--muted); opacity: .85; }
+.todo-input:focus { border-color: var(--accent); }
+.todo-add {
+  flex: none;
+  height: 2.55em;
+  padding: 0 1em;
+  border-radius: 12px;
+  border: none;
+  background: var(--chip);
+  color: var(--chip-text);
+  font-weight: 700;
+  font-size: clamp(12px, 1vw, 14px);
+  cursor: pointer;
+  transition: transform .12s ease;
+}
+.todo-add:active { transform: scale(.96); }
+
+/* ------------------------- modals ------------------------- */
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(12px, 2vw, 24px);
+  background: var(--backdrop);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+.modal.open { display: flex; }
+.sheet {
+  width: min(600px, 100%);
+  max-height: min(90dvh, 100%);
+  overflow-y: auto;
+  background: var(--sheet);
+  color: var(--text);
+  border-radius: clamp(20px, 2vw, 28px);
+  padding: clamp(16px, 1.9vw, 28px);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .3);
+  border: 1px solid var(--card-border);
+  overscroll-behavior: contain;
+}
+.sheet-sm { width: min(420px, 100%); }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.sheet-title { font-size: clamp(17px, 1.6vw, 21px); font-weight: 700; letter-spacing: -0.01em; }
+.sheet .icon-btn { background: var(--input-bg); box-shadow: none; }
+.sec { padding: 14px 0; border-top: 1px solid var(--card-border); }
+.sec-head { border-top: none; padding-top: 0; }
+.sec-title { font-size: clamp(13px, 1.15vw, 15px); font-weight: 700; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+.sec-desc { font-size: clamp(11px, .95vw, 12.5px); color: var(--muted); line-height: 1.55; margin-bottom: 8px; }
+.sec-desc.small { font-size: clamp(10.5px, .9vw, 12px); margin-bottom: 0; margin-top: 6px; }
+.sec-desc b { color: var(--text-soft); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; }
+.row-label { font-size: clamp(12.5px, 1.05vw, 14px); color: var(--text); }
+.row-sub { color: var(--muted); font-size: .88em; font-weight: 500; margin-left: 4px; }
+.switch { position: relative; width: 46px; height: 27px; flex: none; display: inline-block; }
+.switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 1; }
+.switch .track { position: absolute; inset: 0; border-radius: 999px; background: var(--track); transition: background-color .2s ease; }
+.switch .track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .22);
+  transition: transform .2s ease;
+}
+.switch input:checked + .track { background: var(--accent); }
+.switch input:checked + .track::after { transform: translateX(19px); }
+.switch input:focus-visible + .track { outline: 2px solid var(--ring); outline-offset: 2px; }
+.switch input:disabled { cursor: wait; }
+.field { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.field + .field { margin-top: 8px; }
+.text-input {
+  flex: 1;
+  min-width: 170px;
+  border: 1.5px solid var(--card-border);
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: clamp(12px, 1vw, 13.5px);
+  padding: .62em .85em;
+  border-radius: 12px;
+  outline: none;
+  transition: border-color .2s ease;
+}
+.text-input:focus { border-color: var(--accent); }
+.text-input.w100 { width: 100%; flex: none; min-width: 0; }
+select.text-input { flex: 0 0 auto; min-width: 88px; padding-right: .35em; }
+.form-label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 5px; font-weight: 700; }
+.form-col { display: flex; flex-direction: column; }
+.sheet-actions { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+.spacer { flex: 1; }
+.btn {
+  border: none;
+  font-weight: 700;
+  font-size: clamp(12px, 1vw, 13.5px);
+  padding: .68em 1.05em;
+  border-radius: 12px;
+  background: var(--chip);
+  color: var(--chip-text);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform .12s ease, opacity .2s ease;
+}
+.btn:active { transform: scale(.97); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); }
+.btn.ghost { background: transparent; color: var(--muted); padding-inline: .6em; }
+.btn.ghost.danger { color: var(--danger); }
+.btn:disabled { opacity: .45; cursor: default; }
+.status-line { margin-top: 8px; font-size: clamp(11px, .95vw, 12.5px); color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+.status-line.ok { color: var(--check); }
+.status-line.err { color: var(--danger); }
+.status-line.busy { color: var(--muted); }
+.slider-block { padding: 6px 0 2px; }
+.slider-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.slider-val { font-weight: 700; color: var(--accent); font-size: clamp(12px, 1vw, 14px); font-feature-settings: 'tnum'; }
+input[type="range"] { accent-color: var(--accent); width: 100%; height: 28px; margin: 0; display: block; }
+details.help { margin-top: 8px; font-size: clamp(11px, .95vw, 12.5px); color: var(--muted); }
+details.help summary { cursor: pointer; font-weight: 700; color: var(--text-soft); }
+details.help ol { padding-left: 18px; margin: 6px 0 0; line-height: 1.65; }
+details.help p { margin: 6px 0 0; line-height: 1.55; }
+
+/* ------------------------- misc ------------------------- */
+#ytHost {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  width: 360px;
+  height: 220px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+#dim {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 99999;
+  transition: opacity .35s ease;
+}
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  transform: translate(-50%, 14px);
+  background: var(--text);
+  color: var(--bg);
+  padding: .7em 1.2em;
+  border-radius: 999px;
+  font-size: clamp(12px, 1vw, 13.5px);
+  font-weight: 700;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .25s ease, transform .25s ease;
+  z-index: 100000;
+  max-width: min(92vw, 560px);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .25);
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ------------------------- portrait / narrow ------------------------- */
+@media (orientation: portrait), (max-width: 820px) {
+  body { overflow-y: auto; overflow-x: hidden; }
+  .app {
+    height: auto;
+    min-height: 100dvh;
+    grid-template-columns: 1fr;
+    row-gap: clamp(18px, 3.4vh, 36px);
+    padding: clamp(18px, 4.5vw, 32px) clamp(16px, 4.5vw, 32px) max(26px, env(safe-area-inset-bottom));
+    align-content: start;
+  }
+  .left { align-items: center; justify-content: flex-start; text-align: center; padding: 3.5vh 0 0; }
+  .clock { justify-content: center; }
+  .clock .time { font-size: min(25vw, 215px); letter-spacing: -0.03em; }
+  .clock .ampm { font-size: min(5.6vw, 48px); }
+  .clock .sec { font-size: .3em; }
+  .date { font-size: clamp(15px, 4vw, 25px); }
+  .weather { align-items: center; }
+  .weather-pill { font-size: clamp(13.5px, 3.5vw, 21px); justify-content: center; flex-wrap: wrap; white-space: normal; row-gap: 0; }
+  .weather-sub { font-size: clamp(11px, 2.7vw, 14.5px); padding-left: 0; text-align: center; }
+  .right { justify-content: flex-start; width: 100%; max-width: 640px; margin: 0 auto; }
+  .ev-list { max-height: 30vh; }
+  .todo-list { max-height: 26vh; }
+}
+@media (orientation: portrait) and (min-height: 1000px) {
+  .left { padding-top: 7vh; }
+  .clock .time { font-size: min(23vw, 220px); }
+}
+@media (orientation: landscape) and (max-height: 620px) {
+  .app { padding: 10px 18px; column-gap: 18px; }
+  .clock .time { font-size: clamp(58px, 17.5vh, 130px); }
+  .clock .ampm { font-size: clamp(16px, 4.4vh, 34px); }
+  .date { margin-top: 6px; font-size: clamp(13px, 3vh, 20px); }
+  .weather { margin-top: 8px; gap: 5px; }
+  .weather-pill { font-size: clamp(12px, 2.9vh, 18px); }
+  .weather-sub { font-size: clamp(10px, 2.2vh, 13px); }
+  .card { padding: 9px 13px; border-radius: 16px; }
+  .right { gap: 7px; }
+  .ev-list { max-height: 20vh; }
+  .todo-list { max-height: 15vh; }
+  .album { width: clamp(56px, 15vh, 84px); }
+  .p-status { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+<script>
+/* 초기 테마를 첫 페인트 전에 적용해 깜빡임을 줄입니다 */
+(function () {
+  try {
+    var p = JSON.parse(localStorage.getItem('ttd_v1_theme') || '"auto"');
+    var ds = parseInt(localStorage.getItem('ttd_v1_dayStart') || '6', 10);
+    var ns = parseInt(localStorage.getItem('ttd_v1_nightStart') || '18', 10);
+    if (!(ds >= 0 && ds <= 23)) ds = 6;
+    if (!(ns >= 0 && ns <= 23)) ns = 18;
+    var h = parseInt(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', hourCycle: 'h23' }).format(new Date()), 10) % 24;
+    var t = p === 'day' ? 'day' : p === 'night' ? 'night' : ((h >= ns || h < ds) ? 'night' : 'day');
+    document.documentElement.dataset.theme = t;
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', t === 'night' ? '#16171A' : '#FAF8F4');
+  } catch (e) {}
+})();
+</script>
+</head>
+<body>
+
+<main class="app">
+  <section class="left" aria-label="시계와 날씨">
+    <div class="clock" aria-label="현재 시각">
+      <span class="time" id="clockTime">--:--</span>
+      <span class="sec" id="clockSec" hidden>:00</span>
+      <span class="ampm" id="clockAmpm">PM</span>
+    </div>
+    <div class="date" id="date">----</div>
+    <div class="weather">
+      <button type="button" class="weather-pill" id="weatherPill" title="눌러서 날씨 새로고침">
+        <span id="wLoc">인천 효성동</span><span class="w-sep">·</span><span class="w-emoji" id="wIcon" aria-hidden="true">⏳</span><span id="wLabel">날씨 불러오는 중</span><span id="wTemp"></span>
+      </button>
+      <div class="weather-sub" id="weatherSub">최저 · 최고 · 미세먼지 불러오는 중…</div>
+    </div>
+  </section>
+
+  <section class="right" aria-label="일정, 음악, 할 일">
+    <div class="controls">
+      <div class="theme-seg" role="group" aria-label="테마 선택">
+        <button type="button" data-theme-pref="auto" aria-pressed="true" title="시간에 따라 낮/밤 자동 전환">자동</button>
+        <button type="button" data-theme-pref="day" aria-pressed="false" title="낮 테마로 고정">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"/></svg>낮
+        </button>
+        <button type="button" data-theme-pref="night" aria-pressed="false" title="밤 테마로 고정">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 14.6A8.4 8.4 0 1 1 9.4 3.8a6.8 6.8 0 0 0 10.8 10.8z"/></svg>밤
+        </button>
+      </div>
+      <button type="button" class="icon-btn" id="wakeBtn" aria-label="화면 꺼짐 방지" aria-pressed="false" title="화면 꺼짐 방지">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.3"/><path d="M12 3.6v1.9M12 18.5v1.9M3.6 12h1.9M18.5 12h1.9M6.1 6.1l1.35 1.35M16.55 16.55l1.35 1.35M17.9 6.1l-1.35 1.35M7.45 16.55L6.1 17.9"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="fsBtn" aria-label="전체화면" title="전체화면">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 3.5H5.5a2 2 0 0 0-2 2v3M15.5 3.5h3a2 2 0 0 1 2 2v3M8.5 20.5h-3a2 2 0 0 1-2-2v-3M15.5 20.5h3a2 2 0 0 0 2-2v-3"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="settingsBtn" aria-label="설정" title="설정">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </div>
+
+    <article class="card schedule-card" aria-label="다가오는 일정">
+      <div class="card-head">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3.2"/><path d="M8 3.3v3.4M16 3.3v3.4M3.5 9.8h17"/><path d="M8 13.6h.01M12 13.6h.01M16 13.6h.01M8 17h.01M12 17h.01"/></svg>
+          다가오는 일정
+        </div>
+        <div class="head-actions">
+          <button type="button" class="mini-btn" id="addEventBtn" aria-label="일정 추가" title="일정 추가">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="ev-list" id="evList"></div>
+      <div class="card-note" id="icsCardNote" hidden></div>
+    </article>
+
+    <article class="card music-card" aria-label="유튜브 뮤직 재생기">
+      <div class="player">
+        <div class="album" id="albumBox">
+          <img id="albumArt" alt="" hidden>
+          <div class="album-fallback" aria-hidden="true">♪</div>
+          <span class="yt-badge" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="8,5 19,12 8,19" fill="currentColor"/></svg></span>
+        </div>
+        <div class="p-info">
+          <div class="p-top">
+            <div class="p-title" id="trackTitle">유튜브 뮤직</div>
+            <div class="p-time" id="trackTime">0:00 / 0:00</div>
+          </div>
+          <div class="p-sub" id="trackArtist">설정에서 노래·재생목록 주소를 넣을 수 있어요</div>
+          <div class="p-controls">
+            <button type="button" class="p-btn" id="prevBtn" aria-label="이전 곡" title="이전 곡" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="19,19 9,12 19,5 19,19" fill="currentColor" stroke="none"/><line x1="5.5" y1="5" x2="5.5" y2="19"/></svg>
+            </button>
+            <button type="button" class="p-btn play" id="playBtn" aria-label="재생" title="재생 / 일시정지">
+              <svg class="playIcon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="7,4.5 20,12 7,19.5" fill="currentColor"/></svg>
+              <svg class="pauseIcon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="4.5" width="4" height="15" rx="1.4" fill="currentColor"/><rect x="13.5" y="4.5" width="4" height="15" rx="1.4" fill="currentColor"/></svg>
+            </button>
+            <button type="button" class="p-btn" id="nextBtn" aria-label="다음 곡" title="다음 곡" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5,19 15,12 5,5 5,19" fill="currentColor" stroke="none"/><line x1="18.5" y1="5" x2="18.5" y2="19"/></svg>
+            </button>
+          </div>
+          <div class="p-bar" id="trackBar" role="slider" aria-label="재생 위치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+            <div class="p-fill" id="trackFill"></div>
+            <div class="p-knob" id="trackKnob"></div>
+          </div>
+          <div class="p-status" id="musicStatus">▶ 눌러서 재생 · 첫 터치가 필요해요</div>
+        </div>
+      </div>
+    </article>
+
+    <article class="card todo-card" aria-label="오늘의 메모와 할 일">
+      <div class="card-head">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M8.2 12.3l2.6 2.6 5-5.4"/></svg>
+          오늘의 메모 · 할 일
+        </div>
+        <div class="head-actions">
+          <button type="button" class="text-btn" id="clearDoneBtn" hidden>완료 정리</button>
+        </div>
+      </div>
+      <div class="todo-list" id="todoList"></div>
+      <form class="todo-form" id="todoForm" autocomplete="off">
+        <input class="todo-input" id="todoInput" type="text" maxlength="80" placeholder="+ 할 일 추가" aria-label="할 일 추가" enterkeyhint="done">
+        <button type="submit" class="todo-add" id="todoAddBtn">추가</button>
+      </form>
+    </article>
+  </section>
+</main>
+
+<div id="ytHost" aria-hidden="true"><div id="ytPlayer"></div></div>
+
+<!-- 일정 추가/수정 -->
+<div class="modal" id="eventModal" aria-hidden="true">
+  <div class="sheet sheet-sm" role="dialog" aria-modal="true" aria-labelledby="evModalTitle">
+    <div class="sheet-head">
+      <div class="sheet-title" id="evModalTitle">일정 추가</div>
+      <button type="button" class="icon-btn" id="evClose" aria-label="닫기">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="form-col">
+      <label class="form-label" for="evTitle">일정 이름</label>
+      <input class="text-input w100" id="evTitle" type="text" maxlength="60" placeholder="예: 치과 예약" autocomplete="off">
+      <label class="form-label" for="evDate">날짜</label>
+      <input class="text-input w100" id="evDate" type="date">
+    </div>
+    <div class="sheet-actions">
+      <button type="button" class="btn ghost danger" id="evDelete" hidden>삭제</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" id="evCancel">취소</button>
+      <button type="button" class="btn primary" id="evSave">저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- 설정 -->
+<div class="modal" id="settingsModal" aria-hidden="true">
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="sheet-head">
+      <div class="sheet-title" id="settingsTitle">⚙️ 대시보드 설정</div>
+      <button type="button" class="icon-btn" id="settingsClose" aria-label="설정 닫기">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+
+    <section class="sec sec-head">
+      <div class="sec-title">🕒 시계 표시</div>
+      <label class="row">
+        <span class="row-label">24시간제로 표시 <span class="row-sub">(끄면 오후 10:45 PM)</span></span>
+        <span class="switch"><input type="checkbox" id="setIs24"><span class="track"></span></span>
+      </label>
+      <label class="row">
+        <span class="row-label">초(00)까지 표시</span>
+        <span class="switch"><input type="checkbox" id="setSecs"><span class="track"></span></span>
+      </label>
+    </section>
+
+    <section class="sec">
+      <div class="sec-title">🌗 자동 낮·밤 전환과 야간 밝기</div>
+      <div class="sec-desc">테마가 <b>자동</b>일 때 아래 시간을 기준으로 낮·밤이 바뀌어요. 기본값은 <b>낮 06:00 시작 · 밤 18:00 시작</b>이에요.</div>
+      <div class="field">
+        <label class="row-label" for="dayStartSel">낮 시작</label>
+        <select class="text-input" id="dayStartSel" aria-label="낮 시작 시각"></select>
+        <label class="row-label" for="nightStartSel">밤 시작</label>
+        <select class="text-input" id="nightStartSel" aria-label="밤 시작 시각"></select>
+      </div>
+      <div class="slider-block" style="margin-top:10px">
+        <div class="slider-top">
+          <span class="row-label">야간 화면 밝기</span>
+          <span class="slider-val" id="dimVal">70%</span>
+        </div>
+        <input type="range" id="dimRange" min="30" max="100" step="5" aria-label="야간 화면 밝기">
+        <div class="sec-desc small">밤 테마일 때만 화면이 이 밝기로 어두워져요. (낮에는 항상 100% · 기본 70%)</div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="sec-title">📍 위치 · 날씨</div>
+      <label class="row">
+        <span class="row-label">현재 위치(GPS)로 자동 날씨 조회</span>
+        <span class="switch"><input type="checkbox" id="gpsSwitch"><span class="track"></span></span>
+      </label>
+      <div class="sec-desc">꺼져 있으면 기본값 <b>인천 효성동</b>(37.5305, 126.7068) 기준이에요. 켜면 이 태블릿의 현재 위치로 날씨·미세먼지를 불러오고, 동네 이름도 함께 표시해요.</div>
+      <div class="field">
+        <button type="button" class="btn" id="btnGpsNow">📍 지금 위치 확인</button>
+      </div>
+      <div class="status-line" id="gpsStatus"></div>
+    </section>
+
+    <section class="sec">
+      <div class="sec-title">📅 구글 캘린더 일정 불러오기</div>
+      <div class="sec-desc">구글 캘린더의 <b>비공개 iCal(.ics) 주소</b>를 넣으면 다가오는 일정이 자동으로 합쳐져요. (1시간마다 새로고침)</div>
+      <div class="field">
+        <input class="text-input" id="icsInput" type="url" inputmode="url" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics" autocomplete="off" spellcheck="false" aria-label="구글 캘린더 iCal 주소">
+        <button type="button" class="btn primary" id="btnIcsSave">저장 · 불러오기</button>
+      </div>
+      <div class="field">
+        <button type="button" class="btn" id="btnIcsSync">지금 동기화</button>
+        <button type="button" class="btn ghost" id="btnIcsClear">연결 해제</button>
+      </div>
+      <div class="status-line" id="icsStatus"></div>
+      <details class="help">
+        <summary>비공개 iCal 주소 찾는 법</summary>
+        <ol>
+          <li>컴퓨터에서 Google 캘린더를 열고 오른쪽 위 <b>⚙ 설정</b>을 눌러요.</li>
+          <li>왼쪽 <b>내 캘린더의 설정</b>에서 일정을 불러올 캘린더를 골라요.</li>
+          <li>아래로 스크롤해 <b>캘린더 통합 → 비공개 주소(iCal 형식)</b>의 주소를 복사해 위에 붙여넣어요.</li>
+          <li>태블릿에서 쓰는 캘린더가 삼성 캘린더라면, 삼성 캘린더에 <b>구글 계정 동기화</b>가 켜져 있어야 일정이 구글 캘린더에 들어가요.</li>
+        </ol>
+        <p>※ 주소를 아는 사람은 그 캘린더를 볼 수 있으니 다른 사람과 공유하지 마세요. 구글 캘린더는 다른 웹페이지에서 바로 읽는 것을 막아 두어(CORS), 이 대시보드는 중계 서버(cors.dev · allorigins.dev)를 거쳐 불러와요.</p>
+      </details>
+    </section>
+
+    <section class="sec">
+      <div class="sec-title">🎵 유튜브 뮤직 재생</div>
+      <div class="sec-desc">유튜브 뮤직 앱 → 노래나 재생목록 → <b>공유 → 링크 복사</b> → 여기에 붙여넣어요. 유튜브 일반 주소·재생목록 주소도 돼요.</div>
+      <div class="field">
+        <input class="text-input" id="ytInput" type="url" inputmode="url" placeholder="https://music.youtube.com/watch?v=..." autocomplete="off" spellcheck="false" aria-label="유튜브 주소">
+        <button type="button" class="btn primary" id="btnYtSave">적용</button>
+        <button type="button" class="btn ghost" id="btnYtReset">기본 목록으로</button>
+      </div>
+      <div class="status-line" id="ytStatus"></div>
+      <div class="sec-desc small">브라우저 정책상 자동재생은 막혀 있어서, 대시보드 카드의 <b>▶</b>를 한 번 눌러야 소리가 나와요.</div>
+    </section>
+  </div>
+</div>
+
+<div id="dim" aria-hidden="true"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="./app.js"></script>
+</body>
+</html>
