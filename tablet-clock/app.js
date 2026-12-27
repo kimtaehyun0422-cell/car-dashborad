@@ -266,7 +266,12 @@
       weather: 'https://weather.naver.com/'
     };
     if (!intents[kind]) return;
-    if (/Android/i.test(navigator.userAgent || '')) {
+    // 갤럭시 태블릿 Chrome '데스크톱 사이트' 모드에서는 UA가 X11; Linux x86_64로 보여 Android가 없음 · 터치 포인트로도 판별
+    var ua = navigator.userAgent || '';
+    var isAndroid = /Android/i.test(ua)
+      || (navigator.userAgentData && navigator.userAgentData.platform === 'Android')
+      || ((navigator.maxTouchPoints || 0) > 1 && !/iPhone|iPad|iPod|Macintosh|Windows/i.test(ua));
+    if (isAndroid) {
       try { window.location.href = intents[kind]; return; } catch (e) {}
       return;
     }
