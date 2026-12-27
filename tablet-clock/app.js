@@ -183,6 +183,7 @@
     weatherPill: $('weatherPill'), wLoc: $('wLoc'), wIcon: $('wIcon'), wLabel: $('wLabel'), wTemp: $('wTemp'), weatherSub: $('weatherSub'),
     dim: $('dim'), toast: $('toast'),
     scheduleCard: $('scheduleCard'), evList: $('evList'), icsCardNote: $('icsCardNote'), addEventBtn: $('addEventBtn'),
+    ddayPopup: $('ddayPopup'), ddayTitle: $('ddayTitle'), ddayOthers: $('ddayOthers'), ddayWhen: $('ddayWhen'), ddayOk: $('ddayOk'),
     albumBox: $('albumBox'), albumArt: $('albumArt'), trackTitle: $('trackTitle'), trackArtist: $('trackArtist'), trackTime: $('trackTime'),
     prevBtn: $('prevBtn'), playBtn: $('playBtn'), nextBtn: $('nextBtn'),
     trackBar: $('trackBar'), trackFill: $('trackFill'), trackKnob: $('trackKnob'), musicStatus: $('musicStatus'),
@@ -904,7 +905,6 @@
       + '#' + (state.icsUrl || '') + '#' + ((state.icsStatus && state.icsStatus.state) || '');
     if (!force && sig === lastScheduleSig) return;
     lastScheduleSig = sig;
-
     el.evList.textContent = '';
     if (!items.length) {
       var empty = document.createElement('div');
@@ -956,6 +956,96 @@
       el.evList.appendChild(frag);
     }
     renderCardNote();
+    renderDdayPopup(today, items.filter(function (it) { return it.dateKey === today; }));
+  }
+
+  // 오늘(D-DAY) 일정 팝업 — 일정 카드 자리를 그대로 덮어 보여 주고, 확인을 누르면 오늘은 닫아 둠
+  function ddayTimeText(t) {
+    if (!t) return '종일';
+    var m = /^(\d{1,2}):(\d{2})$/.exec(String(t));
+    if (!m) return String(t);
+    var h = parseInt(m[1], 10);
+    var ap = h < 12 ? '오전' : '오후';
+    var h12 = h % 12 === 0 ? 12 : h % 12;
+    return ap + ' ' + h12 + ':' + m[2];
+  }
+  function ddayKeyOf(it) {
+    return [it.source, it.id || '', it.dateKey, it.timeLabel || '', it.title].join('|');
+  }
+  function renderDdayPopup(today, ddayItems) {
+    if (!el.ddayPopup) return;
+    if (!ddayItems.length) {
+      el.ddayPopup.hidden = true;
+      el.scheduleCard.classList.remove('dday-on');
+      return;
+    }
+    var keys = ddayItems.map(ddayKeyOf);
+    var dismissed = store.get('ddayDismissed', null);
+    var closed = !!(dismissed && dismissed.date === today && Array.isArray(dismissed.keys)
+      && keys.every(function (k) { return dismissed.keys.indexOf(k) >= 0; }));
+    if (closed) {
+      el.ddayPopup.hidden = true;
+      el.scheduleCard.classList.remove('dday-on');
+      return;
+    }
+    var primary = ddayItems[0];
+    el.ddayPopup.dataset.date = today;
+    el.ddayPopup.dataset.keys = JSON.stringify(keys);
+    el.ddayTitle.textContent = primary.title + ' · 오늘 일정이 있어요!';
+    var others = ddayItems.slice(1);
+    el.ddayOthers.textContent = '';
+    if (others.length) {
+      var maxOthers = 2;
+      var shown = Math.min(others.length, maxOthers);
+      for (var oi = 0; oi < shown; oi++) {
+        var o = others[oi];
+        var line = document.createElement('div');
+        line.className = 'dday-other';
+        var dot = document.createElement('span');
+        dot.className = 'dday-other-dot';
+        dot.textContent = '•';
+        var tx = document.createElement('span');
+        tx.className = 'dday-other-title';
+        tx.textContent = o.title;
+        var tm = document.createElement('span');
+        tm.className = 'dday-other-time';
+        tm.textContent = ddayTimeText(o.timeLabel);
+        line.appendChild(dot);
+        line.appendChild(tx);
+        line.appendChild(tm);
+        el.ddayOthers.appendChild(line);
+      }
+      if (others.length > shown) {
+        var more = document.createElement('div');
+        more.className = 'dday-other';
+        var mdot = document.createElement('span');
+        mdot.className = 'dday-other-dot';
+        mdot.textContent = '•';
+        var mtx = document.createElement('span');
+        mtx.className = 'dday-other-title';
+        mtx.textContent = '외 ' + (others.length - shown) + '개 일정';
+        more.appendChild(mdot);
+        more.appendChild(mtx);
+        el.ddayOthers.appendChild(more);
+      }
+      el.ddayOthers.hidden = false;
+    } else {
+      el.ddayOthers.hidden = true;
+    }
+    el.ddayWhen.textContent = koreanDateShort(primary.dateKey) + ' · ' + ddayTimeText(primary.timeLabel);
+    el.ddayPopup.hidden = false;
+    el.scheduleCard.classList.add('dday-on');
+  }
+  if (el.ddayOk) {
+    el.ddayOk.addEventListener('click', function () {
+      var date = el.ddayPopup.dataset.date;
+      var keys = [];
+      try { keys = JSON.parse(el.ddayPopup.dataset.keys || '[]'); } catch (e) { keys = []; }
+      if (!date || !keys.length) return;
+      store.set('ddayDismissed', { date: date, keys: keys });
+      el.ddayPopup.hidden = true;
+      el.scheduleCard.classList.remove('dday-on');
+    });
   }
 
   function renderCardNote() {
@@ -998,7 +1088,7 @@
 
   // 일정 카드: 제목·빈 영역을 누르면 삼성 캘린더 앱 열기 (일정 행 수정과 + 추가 버튼은 제외)
   el.scheduleCard.addEventListener('click', function (e) {
-    if (e.target.closest && e.target.closest('button, a, .ev-row, .head-actions')) return;
+    if (e.target.closest && e.target.closest('button, a, .ev-row, .head-actions, .dday-popup')) return;
     openAndroidApp('calendar');
   });
 
