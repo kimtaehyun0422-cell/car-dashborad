@@ -156,6 +156,14 @@ button { -webkit-user-select: none; user-select: none; }
   align-items: stretch;
 }
 
+/* ------------------------- OLED 번인 방지 (픽셀 시프트) ------------------------- */
+/* .app 안쪽 여백(최소 10~18px) 안에서 .left/.right를 최대 ±3px만 천천히 옮겨
+   레이아웃·스크롤 크기를 바꾸지 않고 같은 픽셀에 오래 머무는 것을 막는다 */
+.left, .right {
+  transition: transform 1.2s ease;
+  transform: translate(var(--burn-x, 0px), var(--burn-y, 0px));
+}
+
 /* ------------------------- left: clock & weather ------------------------- */
 .left {
   display: flex;
@@ -1064,6 +1072,15 @@ details.help p { margin: 6px 0 0; line-height: 1.55; }
         <input type="range" id="dimRange" min="30" max="100" step="5" aria-label="야간 화면 밝기">
         <div class="sec-desc small">밤 테마일 때만 화면이 이 밝기로 어두워져요. (낮에는 항상 100% · 기본 70%)</div>
       </div>
+    </section>
+
+    <section class="sec">
+      <div class="sec-title">🛡️ 화면 번인 방지 (픽셀 시프트)</div>
+      <label class="row">
+        <span class="row-label">1분마다 화면을 살짝 이동 <span class="row-sub">(OLED 번인 예방 · 기본 켜짐)</span></span>
+        <span class="switch"><input type="checkbox" id="setBurnIn"><span class="track"></span></span>
+      </label>
+      <div class="sec-desc">화면을 계속 켜 둘 때 1분에 한 번씩 시계·일정·달력 내용을 위아래·좌우로 최대 <b>3px</b> 천천히 옮겨요. 눈에 잘 띄지 않을 만큼 작게 움직이며, 같은 픽셀에 오래 머무는 것을 막아 AMOLED 화면의 번인(잔상)을 예방해요.</div>
     </section>
 
     <section class="sec">

@@ -151,6 +151,7 @@
     icsAt: 0,
     icsStatus: { state: 'idle', message: '' },
     showHolidays: store.get('showHolidays', true) !== false,
+    burnIn: store.get('burnIn', true) !== false,
     holidayRemote: null,
     holidayStatus: 'idle',
     weather: null,
@@ -187,6 +188,7 @@
     gpsSwitch: $('gpsSwitch'), btnGpsNow: $('btnGpsNow'), gpsStatus: $('gpsStatus'),
     icsInput: $('icsInput'), btnIcsSave: $('btnIcsSave'), btnIcsSync: $('btnIcsSync'), btnIcsClear: $('btnIcsClear'), icsStatus: $('icsStatus'),
     setHolidays: $('setHolidays'), holidayStatus: $('holidayStatus'),
+    setBurnIn: $('setBurnIn'),
     themeBtns: Array.prototype.slice.call(document.querySelectorAll('.theme-seg button'))
   };
 
@@ -235,6 +237,44 @@
       if (meta) meta.setAttribute('content', t === 'night' ? '#16171A' : '#FAF8F4');
     }
     applyDim();
+  }
+
+  // ------------------------------------------------------------------
+  // OLED 번인 방지 (픽셀 시프트) — 1분마다 화면 내용을 ±3px 천천히 이동
+  // ------------------------------------------------------------------
+  // 3×3 격자의 가장자리와 중앙을 골고루 오가는 9개 지점 (최대 ±3px)
+  var BURN_POINTS = [
+    [0, 0], [-3, -3], [3, -3], [3, 3], [-3, 3], [-3, 0], [3, 0], [0, -3], [0, 3]
+  ];
+  var burnShift = { idx: 0, minuteTimer: null, intervalTimer: null };
+  function applyBurnOffset() {
+    var p = state.burnIn ? BURN_POINTS[burnShift.idx % BURN_POINTS.length] : [0, 0];
+    var rs = document.documentElement.style;
+    rs.setProperty('--burn-x', p[0] + 'px');
+    rs.setProperty('--burn-y', p[1] + 'px');
+  }
+  function stopBurnShift() {
+    if (burnShift.minuteTimer) { clearTimeout(burnShift.minuteTimer); burnShift.minuteTimer = null; }
+    if (burnShift.intervalTimer) { clearInterval(burnShift.intervalTimer); burnShift.intervalTimer = null; }
+  }
+  function nextBurnPoint() {
+    if (!state.burnIn) return;
+    burnShift.idx = (burnShift.idx + 1) % BURN_POINTS.length;
+    applyBurnOffset();
+  }
+  function startBurnShift() {
+    stopBurnShift();
+    applyBurnOffset();
+    if (!state.burnIn) return;
+    // 분이 바뀌는 순간(정각)에 첫 이동, 이후 60초마다 반복
+    var delay = 60000 - (Date.now() % 60000) + 30;
+    burnShift.minuteTimer = setTimeout(function () {
+      burnShift.minuteTimer = null;
+      nextBurnPoint();
+      burnShift.intervalTimer = setInterval(function () {
+        if (document.visibilityState === 'visible') nextBurnPoint();
+      }, 60000);
+    }, delay);
   }
   function renderThemeSeg() {
     for (var i = 0; i < el.themeBtns.length; i++) {
@@ -1546,6 +1586,7 @@
     el.dimVal.textContent = state.brightness + '%';
     el.icsInput.value = state.icsUrl || '';
     el.setHolidays.checked = state.showHolidays;
+    el.setBurnIn.checked = state.burnIn;
     gpsNote = null;
     renderGpsUi();
     renderIcsStatus();
@@ -1570,6 +1611,19 @@
     renderSchedule(seoulParts(), true);
     toast(state.showHolidays ? '대한민국 공휴일을 표시해요' : '공휴일 표시를 껐어요');
     if (state.showHolidays && (!state.holidayRemote || Date.now() - (state.holidayRemote.fetchedAt || 0) > HOLIDAY_REFRESH_MS)) syncHolidays();
+  });
+  el.setBurnIn.addEventListener('change', function () {
+    state.burnIn = el.setBurnIn.checked;
+    store.set('burnIn', state.burnIn);
+    burnShift.idx = 0;
+    if (state.burnIn) {
+      startBurnShift();
+      toast('화면 번인 방지를 켰어요 (1분마다 살짝 이동)');
+    } else {
+      stopBurnShift();
+      applyBurnOffset();
+      toast('화면 번인 방지를 껐어요');
+    }
   });
   function onHourChange(which) {
     var ds = parseInt(el.dayStartSel.value, 10);
@@ -1738,6 +1792,7 @@
     buildHourSelects();
     renderThemeSeg();
     applyTheme(seoulParts());
+    startBurnShift();
     tick();
     setInterval(tick, 200);
 
