@@ -151,7 +151,7 @@ button { -webkit-user-select: none; user-select: none; }
   width: 100%;
   padding: clamp(16px, 2.2vw, 40px) clamp(12px, 2vw, 36px);
   display: grid;
-  grid-template-columns: minmax(0, 1.24fr) minmax(0, 0.86fr);
+  grid-template-columns: minmax(0, 1.30fr) minmax(0, 0.80fr);
   column-gap: clamp(14px, 2.2vw, 40px);
   align-items: stretch;
 }
@@ -174,32 +174,32 @@ button { -webkit-user-select: none; user-select: none; }
   align-items: baseline;
   justify-content: center;
   gap: clamp(5px, 0.9vw, 18px);
+  margin-bottom: clamp(10px, 1.8vh, 22px);
   line-height: .88;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.05em;
   color: var(--text);
   white-space: nowrap;
   text-align: center;
-  cursor: pointer;
   user-select: none;
   /* 시계를 왼쪽 칸 너비에 꽉 차게 크게 (cqw 미지원 브라우저는 vw 값 사용) */
   /* 12시간제 기본: 가장 넓은 "10:00" 기준으로 칸 너비의 약 96% */
-  font-size: clamp(90px, 20vw, 400px);
-  font-size: clamp(90px, 36.2cqw, 400px);
+  font-size: clamp(90px, 21.6vw, 480px);
+  font-size: clamp(90px, 37.1cqw, 480px);
 }
 .clock.is24 {
   /* 24시간제: "00:00" 기준 약 96% */
-  font-size: clamp(86px, 18.6vw, 400px);
-  font-size: clamp(86px, 33.6cqw, 400px);
+  font-size: clamp(86px, 19.8vw, 440px);
+  font-size: clamp(86px, 34.1cqw, 440px);
 }
 .clock.has-secs {
   /* 12시간제 + 초: "10:00:00" 기준 약 96% */
-  font-size: clamp(76px, 16.2vw, 360px);
-  font-size: clamp(76px, 29.2cqw, 360px);
+  font-size: clamp(76px, 17.5vw, 400px);
+  font-size: clamp(76px, 30.1cqw, 400px);
 }
 .clock.is24.has-secs {
   /* 24시간제 + 초: "00:00:00" 기준 약 96% */
-  font-size: clamp(74px, 15.2vw, 340px);
-  font-size: clamp(74px, 27.5cqw, 340px);
+  font-size: clamp(74px, 16.3vw, 380px);
+  font-size: clamp(74px, 28.0cqw, 380px);
 }
 .clock .time {
   font-weight: 700;
@@ -224,14 +224,14 @@ button { -webkit-user-select: none; user-select: none; }
   text-align: center;
 }
 .date {
-  font-size: clamp(14px, 6.8cqw, 76px);
+  font-size: clamp(14px, 5.6cqw, 62px);
   color: var(--text-soft);
   font-weight: 700;
   letter-spacing: .01em;
   white-space: nowrap;
 }
 .clock.is24 + .dateline .date {
-  font-size: clamp(14px, 7.2cqw, 80px);
+  font-size: clamp(14px, 5.95cqw, 66px);
 }
 .dateline .ampm {
   font-size: .70em;
@@ -261,6 +261,7 @@ button { -webkit-user-select: none; user-select: none; }
   background: var(--pill);
   color: var(--pill-text);
   border: none;
+  margin-top: clamp(12px, 2.2vh, 26px);
   font-weight: 700;
   font-size: clamp(14px, 2.7vw, 55px);
   font-size: clamp(14px, 5.0cqw, 56px);
@@ -277,8 +278,8 @@ button { -webkit-user-select: none; user-select: none; }
 .weather-pill .w-emoji { line-height: 1; }
 .weather-pill .w-sep { opacity: .5; }
 .weather-sub {
-  font-size: clamp(11px, 2.0vw, 41px);
-  font-size: clamp(11px, 3.8cqw, 42px);
+  font-size: clamp(11px, 1.83vw, 35px);
+  font-size: clamp(11px, 3.15cqw, 35px);
   color: var(--muted);
   font-weight: 700;
   letter-spacing: .005em;
@@ -521,12 +522,8 @@ button { -webkit-user-select: none; user-select: none; }
   letter-spacing: -0.01em;
   padding: 3px 7px;
   border-radius: 9px;
-  cursor: pointer;
   white-space: nowrap;
-  transition: color .15s ease, background-color .15s ease;
 }
-.cal-month:hover { color: var(--accent); background: var(--hover); }
-.cal-month:active { transform: scale(.96); }
 .cal-nav { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .cal-btn {
   border: 1px solid var(--control-border);
@@ -614,19 +611,6 @@ button { -webkit-user-select: none; user-select: none; }
   flex: none;
 }
 .cal-day.dot-holiday .cal-dot { background: var(--holiday); }
-
-/* 앱으로 바로 열기 힌트 */
-.tap-arrow {
-  font-size: .82em;
-  font-weight: 700;
-  color: var(--muted);
-  opacity: .75;
-  margin-left: 2px;
-  letter-spacing: 0;
-  cursor: pointer;
-}
-.schedule-card .card-title { cursor: pointer; }
-.schedule-card .card-title:hover { color: var(--accent); }
 
 /* 오늘 D-DAY 팝업 — 일정 카드와 같은 자리(같은 너비·높이)를 그대로 덮어 표시 */
 .schedule-card { position: relative; }
@@ -886,7 +870,7 @@ details.help p { margin: 6px 0 0; line-height: 1.55; }
     align-content: start;
   }
   .left { align-items: center; justify-content: flex-start; text-align: center; padding: 3.5vh 0 0; }
-  .clock { justify-content: center; letter-spacing: -0.04em; }
+  .clock { justify-content: center; letter-spacing: -0.05em; }
   .weather { align-items: center; }
   .weather-pill { justify-content: center; flex-wrap: wrap; white-space: normal; row-gap: 0; }
   .weather-sub { padding-left: 0; text-align: center; }
@@ -936,7 +920,7 @@ details.help p { margin: 6px 0 0; line-height: 1.55; }
 
 <main class="app">
   <section class="left" aria-label="시계와 날씨">
-    <div class="clock" id="clock" role="button" tabindex="0" aria-label="현재 시각 · 눌러서 삼성 시계 앱 열기" title="눌러서 삼성 시계 앱 열기">
+    <div class="clock" id="clock" aria-label="현재 시각">
       <span class="time" id="clockTime">--:--</span>
       <span class="sec" id="clockSec" hidden>:00</span>
     </div>
@@ -945,7 +929,7 @@ details.help p { margin: 6px 0 0; line-height: 1.55; }
       <span class="ampm" id="clockAmpm">PM</span>
     </div>
     <div class="weather">
-      <button type="button" class="weather-pill" id="weatherPill" title="눌러서 삼성 날씨 앱 열기">
+      <button type="button" class="weather-pill" id="weatherPill" title="눌러서 날씨 새로고침">
         <span class="w-loc"><span id="wLoc">인천 효성동</span><span class="w-sep">·</span></span><span class="w-emoji" id="wIcon" aria-hidden="true">⏳</span><span id="wLabel">날씨 불러오는 중</span><span id="wTemp"></span>
       </button>
       <div class="weather-sub" id="weatherSub">최저 · 최고 · 미세먼지 불러오는 중…</div>
@@ -976,10 +960,9 @@ details.help p { margin: 6px 0 0; line-height: 1.55; }
 
     <article class="card schedule-card" id="scheduleCard" aria-label="다가오는 일정">
       <div class="card-head">
-        <div class="card-title" id="scheduleTitle" title="눌러서 삼성 캘린더 앱 열기">
+        <div class="card-title" id="scheduleTitle">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3.2"/><path d="M8 3.3v3.4M16 3.3v3.4M3.5 9.8h17"/><path d="M8 13.6h.01M12 13.6h.01M16 13.6h.01M8 17h.01M12 17h.01"/></svg>
           다가오는 일정
-          <span class="tap-arrow" aria-hidden="true">↗</span>
         </div>
         <div class="head-actions">
           <button type="button" class="mini-btn" id="addEventBtn" aria-label="일정 추가" title="일정 추가">
@@ -1003,7 +986,7 @@ details.help p { margin: 6px 0 0; line-height: 1.55; }
     <article class="card calendar-card" aria-label="월간 달력">
       <div class="card-head cal-head">
         <div class="cal-title"><span class="cal-ico" aria-hidden="true">📅</span>월간 달력</div>
-        <div class="cal-month" id="calMonth" role="button" tabindex="0" title="눌러서 삼성 캘린더 앱 열기">----년 --월</div>
+        <div class="cal-month" id="calMonth">----년 --월</div>
         <div class="cal-nav" role="group" aria-label="달력 이동">
           <button type="button" class="cal-btn nav" id="calPrev" aria-label="이전 달" title="이전 달">‹</button>
           <button type="button" class="cal-btn" id="calToday" aria-label="오늘 달로 이동" title="오늘 달로 이동">오늘</button>

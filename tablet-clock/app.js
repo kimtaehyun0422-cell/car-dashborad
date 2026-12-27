@@ -254,32 +254,6 @@
     b.addEventListener('click', function () { setThemePref(b.getAttribute('data-theme-pref')); });
   });
 
-  function openAndroidApp(kind) {
-    // Samsung Galaxy 태블릿(One UI)에서 바로 앱이 열리도록 패키지 지정 · Android에서는 웹 fallback을 넣지 않음
-    var intents = {
-      clock: 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.sec.android.app.clockpackage;end',
-      calendar: 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.samsung.android.calendar;end',
-      weather: 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.sec.android.daemonapp;end'
-    };
-    var fallbacks = {
-      calendar: 'https://calendar.google.com/',
-      weather: 'https://weather.naver.com/'
-    };
-    if (!intents[kind]) return;
-    // 갤럭시 태블릿 Chrome '데스크톱 사이트' 모드에서는 UA가 X11; Linux x86_64로 보여 Android가 없음 · 터치 포인트로도 판별
-    var ua = navigator.userAgent || '';
-    var isAndroid = /Android/i.test(ua)
-      || (navigator.userAgentData && navigator.userAgentData.platform === 'Android')
-      || ((navigator.maxTouchPoints || 0) > 1 && !/iPhone|iPad|iPod|Macintosh|Windows/i.test(ua));
-    if (isAndroid) {
-      try { window.location.href = intents[kind]; return; } catch (e) {}
-      return;
-    }
-    // 안드로이드가 아니면(데스크톱 미리보기) 같은 서비스의 웹 페이지를 새 창으로 열어요
-    if (!fallbacks[kind]) return;
-    try { window.open(fallbacks[kind], '_blank', 'noopener'); } catch (e) {}
-  }
-
   function renderClock(p) {
     var hStr, ampm = '';
     if (state.is24) {
@@ -370,7 +344,7 @@
         tip.push('PM10 ' + Math.round(aq.pm10) + ' ㎍/㎥ (' + (aq.la || '-') + ') · PM2.5 ' + Math.round(aq.pm25) + ' ㎍/㎥ (' + (aq.lb || '-') + ')');
       }
       if (state.weatherAt) tip.push('업데이트 ' + fmtHM(state.weatherAt));
-      el.weatherPill.title = tip.join('\n') + '\n(눌러서 삼성 날씨 앱 열기)';
+      el.weatherPill.title = tip.join('\n') + '\n(눌러서 날씨 새로고침)';
     } else if (state.weatherErr) {
       el.wIcon.textContent = '🌫️'; el.wLabel.textContent = '날씨 정보 없음'; el.wTemp.textContent = '';
       el.weatherSub.textContent = '날씨를 불러오지 못했어요 · 잠시 후 자동으로 다시 시도해요';
@@ -439,7 +413,7 @@
     });
   }
 
-  el.weatherPill.addEventListener('click', function () { openAndroidApp('weather'); });
+  el.weatherPill.addEventListener('click', function () { refreshWeather(true); });
 
   // GPS · 역지오코딩
   var gpsBusy = false;
@@ -1086,12 +1060,6 @@
     }
   }
 
-  // 일정 카드: 제목·빈 영역을 누르면 삼성 캘린더 앱 열기 (일정 행 수정과 + 추가 버튼은 제외)
-  el.scheduleCard.addEventListener('click', function (e) {
-    if (e.target.closest && e.target.closest('button, a, .ev-row, .head-actions, .dday-popup')) return;
-    openAndroidApp('calendar');
-  });
-
   // 일정 추가/수정 모달
   var editingId = null;
   function openEventModal(ev) {
@@ -1448,12 +1416,6 @@
     calCursor = { y: p.y, mo: p.mo };
     renderCalendar();
   });
-  if (el.calMonth) {
-    el.calMonth.addEventListener('click', function () { openAndroidApp('calendar'); });
-    el.calMonth.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAndroidApp('calendar'); }
-    });
-  }
   if (el.calGrid) el.calGrid.addEventListener('click', function (e) {
     var cell = e.target.closest ? e.target.closest('.cal-day') : null;
     if (!cell || cell.classList.contains('blank')) return;
@@ -1470,12 +1432,6 @@
     });
     var more = names.length > 4 ? ' 외 ' + (names.length - 4) + '개' : '';
     toast(head + ' · ' + names.slice(0, 4).join(' / ') + more);
-  });
-
-  // 시계를 누르면 삼성 시계(알람) 앱 열기
-  el.clock.addEventListener('click', function () { openAndroidApp('clock'); });
-  el.clock.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAndroidApp('clock'); }
   });
 
   // ------------------------------------------------------------------
