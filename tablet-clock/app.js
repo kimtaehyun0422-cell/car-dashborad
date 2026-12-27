@@ -492,17 +492,24 @@
     var m = val.match(/^(\d{4})(\d{2})(\d{2})$/);
     if (m) {
       var y = +m[1], mo = +m[2], d = +m[3];
-      return { y: y, mo: mo, d: d, h: 0, mi: 0, allDay: true, ts: Date.UTC(y, mo - 1, d) - KST_OFFSET };
+      var dayTs = Date.UTC(y, mo - 1, d) - KST_OFFSET;
+      if (!isFinite(dayTs)) return null;
+      return { y: y, mo: mo, d: d, h: 0, mi: 0, allDay: true, ts: dayTs };
     }
     m = val.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z)?$/);
     if (m) {
       var y2 = +m[1], mo2 = +m[2], d2 = +m[3], h2 = +m[4], mi2 = +m[5], sec2 = +(m[6] || 0);
+      if (y2 < 100) return null; // 2자리 연도는 Date.UTC가 1900년대로 해석하므로 건너뜀
       if (m[7] === 'Z') {
         var ts = Date.UTC(y2, mo2 - 1, d2, h2, mi2, sec2);
-        var sp = seoulParts(new Date(ts));
+        if (!isFinite(ts)) return null;
+        var sp;
+        try { sp = seoulParts(new Date(ts)); } catch (e) { return null; }
         return { y: sp.y, mo: sp.mo, d: sp.d, h: sp.h, mi: sp.mi, allDay: false, ts: ts };
       }
-      return { y: y2, mo: mo2, d: d2, h: h2, mi: mi2, allDay: false, ts: Date.UTC(y2, mo2 - 1, d2, h2, mi2, sec2) - KST_OFFSET };
+      var ts2 = Date.UTC(y2, mo2 - 1, d2, h2, mi2, sec2) - KST_OFFSET;
+      if (!isFinite(ts2)) return null;
+      return { y: y2, mo: mo2, d: d2, h: h2, mi: mi2, allDay: false, ts: ts2 };
     }
     return null;
   }
@@ -511,6 +518,8 @@
   }
 
   function icsExpand(dt, rruleStr, exSet, onOcc, nowMs) {
+    if (!dt || !isFinite(dt.ts)) return;
+    if (!rruleStr || typeof rruleStr !== 'string') { onOcc(dt); return; }
     var sp = seoulParts(new Date(nowMs));
     var todayUtc = Date.UTC(sp.y, sp.mo - 1, sp.d);
     var horizonMs = nowMs + ICS_HORIZON_DAYS * DAY_MS;
@@ -521,28 +530,37 @@
     });
     var freq = (rule.FREQ || '').toUpperCase();
     var interval = Math.max(1, parseInt(rule.INTERVAL || '1', 10) || 1);
-    var count = rule.COUNT ? parseInt(rule.COUNT, 10) : null;
+    var count = null;
+    if (rule.COUNT) {
+      var cnum = parseInt(rule.COUNT, 10);
+      if (isFinite(cnum)) { if (cnum <= 0) return; count = cnum; }
+    }
     var untilMs = null;
     if (rule.UNTIL) {
       var u = parseIcsDateVal(rule.UNTIL);
-      if (u) untilMs = u.ts + (rule.UNTIL.length === 8 ? DAY_MS - 1 : 0);
+      if (u && isFinite(u.ts)) untilMs = u.ts + (String(rule.UNTIL).trim().length === 8 ? DAY_MS - 1 : 0);
     }
     if (['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].indexOf(freq) < 0) { onOcc(dt); return; }
 
     var startDayUtc = Date.UTC(dt.y, dt.mo - 1, dt.d);
     var wdMap = { SU: 0, MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6 };
-    var bydays = null;
+    var bydays = null;   // WEEKLY: JS 요일 번호 배열
+    var byRules = null;  // MONTHLY: [{ dow, n }] — n=null이면 그 요일 전부, n=±1..5면 n번째 요일
     if (rule.BYDAY) {
-      var arr = [], complex = false;
+      var arr = [], rulesArr = [];
       var toks = rule.BYDAY.split(',');
       for (var ti = 0; ti < toks.length; ti++) {
         var tok = toks[ti].trim().toUpperCase();
-        if (/^[+-]?\d/.test(tok)) { complex = true; break; }
-        var mm = tok.match(/([A-Z]{2})$/);
-        var jsDow = mm ? wdMap[mm[1]] : undefined;
-        if (jsDow !== undefined) arr.push(jsDow);
+        if (!tok) continue;
+        var mm = tok.match(/^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/);
+        if (!mm) continue;
+        var jsDow = wdMap[mm[2]];
+        var ord = mm[1] ? parseInt(mm[1], 10) : null;
+        if (ord !== null && (!isFinite(ord) || ord === 0)) continue;
+        arr.push(jsDow);
+        rulesArr.push({ dow: jsDow, n: ord });
       }
-      if (!complex && arr.length) bydays = arr;
+      if (arr.length) { bydays = arr; byRules = rulesArr; }
     }
 
     function dowMon0(utcMs) { return (new Date(utcMs).getUTCDay() + 6) % 7; }
@@ -561,6 +579,7 @@
         period = Math.max(0, Math.floor((sp.y - dt.y) / interval) - 1);
       }
     }
+    if (!isFinite(period) || period < 0) period = 0;
 
     var seq = 0;
     var maxPeriods = period + 6000;
@@ -590,7 +609,27 @@
         var yy = dt.y + Math.floor(totalM / 12);
         var mmo = ((totalM % 12) + 12) % 12 + 1;
         var dim = new Date(Date.UTC(yy, mmo, 0)).getUTCDate();
-        if (dt.d <= dim) candDays.push(Date.UTC(yy, mmo - 1, dt.d));
+        if (byRules) {
+          var firstDow = new Date(Date.UTC(yy, mmo - 1, 1)).getUTCDay();
+          for (var ri = 0; ri < byRules.length; ri++) {
+            var br = byRules[ri];
+            var firstWd = 1 + ((br.dow - firstDow + 7) % 7); // 이 달 첫 번째 해당 요일
+            if (br.n == null) {
+              for (var dAll = firstWd; dAll <= dim; dAll += 7) candDays.push(Date.UTC(yy, mmo - 1, dAll));
+            } else if (br.n > 0) {
+              var dPos = firstWd + (br.n - 1) * 7;
+              if (dPos <= dim) candDays.push(Date.UTC(yy, mmo - 1, dPos));
+            } else {
+              var lastDow = new Date(Date.UTC(yy, mmo - 1, dim)).getUTCDay();
+              var lastWd = dim - ((lastDow - br.dow + 7) % 7);
+              var dNeg = lastWd + (br.n + 1) * 7;
+              if (dNeg >= 1) candDays.push(Date.UTC(yy, mmo - 1, dNeg));
+            }
+          }
+          candDays.sort(function (a, b) { return a - b; });
+        } else if (dt.d <= dim) {
+          candDays.push(Date.UTC(yy, mmo - 1, dt.d));
+        }
       } else {
         var yr = dt.y + period * interval;
         var dim2 = new Date(Date.UTC(yr, dt.mo, 0)).getUTCDate();
@@ -600,16 +639,19 @@
 
       for (var ci = 0; ci < candDays.length; ci++) {
         var dayUtc = candDays[ci];
+        if (!isFinite(dayUtc)) continue;
         var dd = new Date(dayUtc);
         var oy = dd.getUTCFullYear(), omo = dd.getUTCMonth() + 1, od = dd.getUTCDate();
         var ts = dayUtc + dt.h * 3600000 + dt.mi * 60000 - KST_OFFSET;
+        if (!isFinite(ts)) continue;
         if (ts < dt.ts) continue;
         if (untilMs != null && ts > untilMs) break outer;
         seq++;
         if (count != null && seq > count) break outer;
         if (ts > horizonMs) break outer;
         var key = dateKeyOf(oy, omo, od);
-        if (exSet && exSet.has(key)) continue;
+        // exSet는 일반 객체({ 'YYYY-MM-DD': true }) — 예전 exSet.has(key)가 TypeError로 전체 파싱을 중단시켰음
+        if (exSet && (exSet[key] === true || (typeof exSet.has === 'function' && exSet.has(key)))) continue;
         onOcc({ y: oy, mo: omo, d: od, h: dt.h, mi: dt.mi, allDay: dt.allDay, ts: ts });
       }
     }
@@ -624,54 +666,71 @@
     var horizonMs = nowMs + (ICS_HORIZON_DAYS + 1) * DAY_MS;
 
     for (var bi = 0; bi < blocks.length; bi++) {
-      var block = blocks[bi];
-      var lines = block.split('\n');
-      var props = {};
-      var exSet = {};
-      for (var li = 0; li < lines.length; li++) {
-        var line = lines[li];
-        var ci = line.indexOf(':');
-        if (ci < 1) continue;
-        var head = line.slice(0, ci);
-        var val = line.slice(ci + 1);
-        var semi = head.indexOf(';');
-        var name = (semi < 0 ? head : head.slice(0, semi)).toUpperCase().trim();
-        if (name === 'BEGIN' || name === 'END') continue;
-        if (name === 'EXDATE') {
-          var exVals = val.split(',');
-          for (var xi = 0; xi < exVals.length; xi++) {
-            var xd = parseIcsDateVal(exVals[xi]);
-            if (xd) exSet[dateKeyOf(xd.y, xd.mo, xd.d)] = true;
+      try {
+        var block = blocks[bi];
+        var lines = block.split('\n');
+        var props = {};
+        var exSet = Object.create(null);
+        var nested = 0; // VALARM 등 VEVENT 안에 중첩된 컴포넌트는 통째로 건너뜀
+        for (var li = 0; li < lines.length; li++) {
+          var line = lines[li];
+          var trimmed = line.replace(/^\s+|\s+$/g, '');
+          var upper = trimmed.toUpperCase();
+          if (upper.indexOf('BEGIN:') === 0) {
+            if (upper !== 'BEGIN:VEVENT') nested++;
+            continue;
           }
-        } else if (name === 'SUMMARY') props.summary = unescapeIcs(val);
-        else if (name === 'DTSTART') { var d1 = parseIcsDateVal(val); if (d1) props.dtstart = d1; }
-        else if (name === 'STATUS') props.status = val.trim().toUpperCase();
-        else if (name === 'RRULE') props.rrule = val.trim();
-      }
-      if (!props.dtstart || !props.summary) continue;
-      if (props.status === 'CANCELLED') continue;
-      var title = props.summary.replace(/\s+/g, ' ').trim().slice(0, 80);
-      if (!title) continue;
+          if (upper.indexOf('END:') === 0) {
+            if (upper !== 'END:VEVENT' && nested > 0) nested--;
+            continue;
+          }
+          if (nested > 0) continue;
+          var ci = line.indexOf(':');
+          if (ci < 1) continue;
+          var head = line.slice(0, ci);
+          var val = line.slice(ci + 1);
+          var semi = head.indexOf(';');
+          var name = (semi < 0 ? head : head.slice(0, semi)).toUpperCase().trim();
+          if (name === 'EXDATE') {
+            var exVals = val.split(',');
+            for (var xi = 0; xi < exVals.length; xi++) {
+              var xd = parseIcsDateVal(exVals[xi]);
+              if (xd) exSet[dateKeyOf(xd.y, xd.mo, xd.d)] = true;
+            }
+          } else if (name === 'SUMMARY') props.summary = unescapeIcs(val);
+          else if (name === 'DTSTART') { var d1 = parseIcsDateVal(val); if (d1) props.dtstart = d1; }
+          else if (name === 'STATUS') props.status = val.trim().toUpperCase();
+          else if (name === 'RRULE') props.rrule = val.trim();
+        }
+        if (!props.dtstart || !props.summary) continue;
+        if (props.status === 'CANCELLED') continue;
+        var title = props.summary.replace(/\s+/g, ' ').trim().slice(0, 80);
+        if (!title) continue;
 
-      var emit = function (occ) {
-        if (!occ) return;
-        var key = dateKeyOf(occ.y, occ.mo, occ.d);
-        if (key < todayStr) return;
-        if (occ.ts > horizonMs) return;
-        out.push({
-          title: title,
-          dateKey: key,
-          timeLabel: occ.allDay ? null : (pad2(occ.h) + ':' + pad2(occ.mi)),
-          allDay: !!occ.allDay,
-          ts: occ.ts
-        });
-      };
-      if (!props.rrule) emit(props.dtstart);
-      else icsExpand(props.dtstart, props.rrule, exSet, emit, nowMs);
+        var emit = function (occ) {
+          if (!occ) return;
+          var key = dateKeyOf(occ.y, occ.mo, occ.d);
+          if (key < todayStr) return;
+          if (occ.ts > horizonMs) return;
+          out.push({
+            title: title,
+            dateKey: key,
+            timeLabel: occ.allDay ? null : (pad2(occ.h) + ':' + pad2(occ.mi)),
+            allDay: !!occ.allDay,
+            ts: occ.ts
+          });
+        };
+        if (!props.rrule) emit(props.dtstart);
+        else icsExpand(props.dtstart, props.rrule, exSet, emit, nowMs);
+      } catch (err) {
+        // 이벤트 하나가 이상해도 전체 캘린더 불러오기는 계속되게
+        try { console.warn('ICS VEVENT 건너뜀:', (err && err.message) || err); } catch (e2) {}
+        continue;
+      }
     }
 
     out.sort(function (a, b) { return a.ts - b.ts; });
-    var seen = {}, res = [];
+    var seen = Object.create(null), res = [];
     for (var oi = 0; oi < out.length; oi++) {
       var ev = out[oi];
       var k = ev.dateKey + '|' + (ev.timeLabel || '') + '|' + ev.title;
@@ -687,7 +746,7 @@
     p = p || seoulParts();
     var today = partsKey(p);
     var items = [];
-    var seen = {};
+    var seen = Object.create(null);
     var i;
     for (i = 0; i < state.manualEvents.length; i++) {
       var ev = state.manualEvents[i];
@@ -938,14 +997,20 @@
         var events = parseIcs(ok.text, Date.now());
         state.icsCache = { url: url, fetchedAt: Date.now(), events: events };
         state.icsAt = Date.now();
-        store.set('icsCache', state.icsCache);
+        // localStorage 용량이 빠듯하면 앞쪽 일정만이라도 저장
+        if (!store.set('icsCache', state.icsCache) && events.length > 40) {
+          state.icsCache = { url: url, fetchedAt: state.icsAt, events: events.slice(0, 40) };
+          store.set('icsCache', state.icsCache);
+        }
         state.icsStatus = { state: 'ok', message: '' };
-        renderIcsStatus(); renderCardNote();
-        renderSchedule(seoulParts(), true);
+        try { renderIcsStatus(); renderCardNote(); } catch (e1) { try { console.error('캘린더 상태 표시 오류:', e1); } catch (e2) {} }
+        try { renderSchedule(seoulParts(), true); } catch (e3) { try { console.error('일정 목록 표시 오류:', (e3 && e3.message) || e3); } catch (e4) {} }
         if (reason === 'user') toast('구글 캘린더 일정 ' + events.length + '개를 불러왔어요');
         return true;
       } catch (e) {
-        state.icsStatus = { state: 'error', message: '캘린더 형식을 읽지 못했어요. 주소를 다시 확인해 주세요.' };
+        var emsg = (e && e.message) ? String(e.message) : '';
+        try { console.error('캘린더 ICS 파싱 오류:', e); } catch (e2) {}
+        state.icsStatus = { state: 'error', message: '캘린더 형식을 읽지 못했어요. 주소를 다시 확인해 주세요.' + (emsg ? ' (' + emsg + ')' : '') };
         renderIcsStatus(); renderCardNote();
         if (reason === 'user') toast('캘린더를 읽지 못했어요');
         return false;
