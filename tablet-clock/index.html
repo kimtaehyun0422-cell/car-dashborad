@@ -273,6 +273,7 @@ button { -webkit-user-select: none; user-select: none; }
   transition: transform .15s ease, background-color .35s ease, color .35s ease;
 }
 .weather-pill:active { transform: scale(.985); }
+.weather-pill .w-loc { display: inline-flex; align-items: baseline; gap: 0 .42em; font-size: .74em; opacity: .82; }
 .weather-pill .w-emoji { line-height: 1; }
 .weather-pill .w-sep { opacity: .5; }
 .weather-sub {
@@ -945,7 +946,7 @@ details.help p { margin: 6px 0 0; line-height: 1.55; }
     </div>
     <div class="weather">
       <button type="button" class="weather-pill" id="weatherPill" title="눌러서 삼성 날씨 앱 열기">
-        <span id="wLoc">인천 효성동</span><span class="w-sep">·</span><span class="w-emoji" id="wIcon" aria-hidden="true">⏳</span><span id="wLabel">날씨 불러오는 중</span><span id="wTemp"></span>
+        <span class="w-loc"><span id="wLoc">인천 효성동</span><span class="w-sep">·</span></span><span class="w-emoji" id="wIcon" aria-hidden="true">⏳</span><span id="wLabel">날씨 불러오는 중</span><span id="wTemp"></span>
       </button>
       <div class="weather-sub" id="weatherSub">최저 · 최고 · 미세먼지 불러오는 중…</div>
     </div>
