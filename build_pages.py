@@ -301,10 +301,10 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
   .clock-hm { font-size: clamp(84px, min(28vh, 12.7vw), 220px); }
   .clock-sec { font-size: clamp(26px, min(8.4vh, 3.8vw), 66px); margin-left: clamp(4px, 0.45vw, 8px); }
   .dateline { margin-top: clamp(18px, 5.2vh, 36px); font-size: clamp(18px, min(6.15vh, 2.75vw), 40px); line-height: 1.3; }
-  /* 속도계 확대(1200×540 기준 약 59px) — 시계·날짜 아래, 하단 버튼과 겹치지 않게 여백 유지 */
+  /* 속도계 확대(1200×540 기준 약 66px) — 카드 폭이 열 전체가 되면서 숫자를 조금 더 키운다 */
   .speed { margin-top: clamp(10px, 2.4vh, 22px); padding: clamp(8px, 1.8vh, 16px) clamp(14px, 1.6vw, 26px); gap: 6px 14px; border-radius: 12px; }
   .speed-val { gap: 6px; }
-  .speed-num { font-size: clamp(42px, min(11vh, 5.2vw), 78px); }
+  .speed-num { font-size: clamp(46px, min(12.2vh, 5.8vw), 86px); }
   .speed-unit { font-size: clamp(13px, min(3.2vh, 1.5vw), 22px); }
   .speed-tag { font-size: clamp(11px, min(2.5vh, 1.15vw), 15px); gap: 5px; }
   .speed-dot { width: 7px; height: 7px; }
@@ -327,10 +327,10 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
   .clock-hm { font-size: clamp(44px, min(31.5vh, 11vw), 150px); }
   .clock-sec { font-size: clamp(16px, min(9.5vh, 3.3vw), 45px); }
   .dateline { margin-top: clamp(10px, 5.3vh, 26px); font-size: clamp(14px, min(6.4vh, 2.45vw), 30px); line-height: 1.28; gap: 0 0.35em; }
-  /* 속도계 확대(1200×432 기준 약 48px) */
+  /* 속도계 확대(1200×432 기준 약 54px) */
   .speed { margin-top: clamp(7px, 2vh, 14px); padding: clamp(5px, 1.5vh, 10px) clamp(10px, 1.15vw, 18px); gap: 5px 10px; border-radius: 10px; }
   .speed-val { gap: 5px; }
-  .speed-num { font-size: clamp(30px, min(11.2vh, 5.2vw), 58px); }
+  .speed-num { font-size: clamp(32px, min(12.4vh, 5.8vw), 64px); }
   .speed-unit { font-size: clamp(11px, min(3vh, 1.3vw), 16px); }
   .speed-tag { font-size: clamp(9.5px, min(2.4vh, 1vw), 13px); gap: 4px; }
   .speed-dot { width: 6px; height: 6px; }
@@ -346,13 +346,13 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
   .wx-metric dd { font-size: clamp(11.5px, min(2.9vh, 1.3vw), 16px); }
 }
 
-/* very short landscape phone (e.g. 800×360) — 속도계 숫자 약 45px, 넘침 없이 */
+/* very short landscape phone (e.g. 800×360) — 속도계 숫자 약 50px, 넘침 없이 */
 @media (min-width: 680px) and (orientation: landscape) and (max-height: 430px) {
   /* 커진 속도계가 들어갈 자리를 날짜 아래 여백에서 확보 */
   .dateline { margin-top: clamp(4px, 2.4vh, 10px); }
   .speed { margin-top: clamp(5px, 1.9vh, 10px); padding: clamp(4px, 1.4vh, 8px) clamp(9px, 1.05vw, 14px); gap: 4px 9px; border-radius: 9px; }
   .speed-val { gap: 4px; }
-  .speed-num { font-size: clamp(28px, min(12.8vh, 5.6vw), 54px); }
+  .speed-num { font-size: clamp(30px, min(14vh, 6.2vw), 60px); }
   .speed-unit { font-size: clamp(11px, min(3.1vh, 1.3vw), 15px); }
   .speed-tag { font-size: clamp(9.5px, min(2.3vh, 0.95vw), 12px); gap: 4px; }
   .speed-dot { width: 6px; height: 6px; }
@@ -384,14 +384,71 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
   .act { min-height: 52px; }
 }
 
-/* 속도계 하단선 정렬 — 왼쪽 열(시계·날짜·속도계)을 세로 flex 로 펼쳐
-   속도계(#speedBox)의 아래 테두리를 오른쪽 날씨·일정 카드(.panel)의 하단 테두리(=.grid 하단)에 맞춘다.
-   시계+날짜 줄은 위·가운데 영역에(auto 여백 반씩) 놓인다.
-   (v9은 min-height:350px 이라 324px 높이 화면에서 빠졌던 것을 280px 로 낮춰 모든 가로 화면에 적용) */
-@media (min-width: 680px) and (orientation: landscape) and (min-height: 280px) {
-  .clockcol { height: 100%; display: flex; flex-direction: column; }
-  .clock { margin-top: auto; }
-  .speed { margin-top: auto; }
+/* ---------- v11: 왼쪽 열 = 시간 카드 + 속도계 카드 ----------
+   - 시간 카드(.panel.clockcard): 야간·주간 테마 변수(--surface·--line·--r)로 날씨·오늘 일정 카드(.panel)와
+     같은 카드 스타일(배경·테두리·모서리·패딩)을 쓴다. 시계·날짜는 카드 안 가운데 정렬.
+   - 속도계 카드(.panel.speed): 시간 카드와 정확히 같은 폭(열 전체, width:100%)·같은 카드 스타일.
+   - 가로 화면: .clockcol 을 세로 flex 로 펼쳐 시간 카드는 남는 높이를 채우고(flex:1),
+     속도계 카드는 아래에 붙는다 → 시간 카드 윗선 = .grid 윗선, 속도계 밑선 = .grid 밑선.
+     두 카드 사이 간격은 .grid 의 gap 과 같은 값. */
+.clockcol {
+  display: flex; flex-direction: column; gap: 12px;
+  min-width: 0; padding: 0; height: auto;
+}
+.panel.clockcard, .panel.speed {
+  width: 100%; min-width: 0;
+  border: 1px solid var(--line); border-radius: var(--r);
+  background: var(--surface);
+}
+.panel.clockcard {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 16px 18px; text-align: center;
+}
+.clockcard .clock { margin-top: 0; justify-content: center; }
+.clockcard .dateline { justify-content: center; }
+
+.panel.speed {
+  display: flex; flex-direction: row; align-items: baseline; justify-content: center;
+  gap: 6px 13px; flex-wrap: nowrap;
+  margin: 0; padding: 16px 18px; align-self: stretch; flex: 0 0 auto;
+  line-height: 1;
+}
+
+@media (min-width: 680px) and (orientation: landscape) {
+  .clockcol { height: 100%; gap: clamp(14px, 1.6vw, 30px); }
+  .panel.clockcard, .panel.speed {
+    padding: clamp(12px, 2.6vh, 28px) clamp(14px, 1.9vw, 32px);
+    border-radius: var(--r);
+  }
+  .panel.clockcard { flex: 1 1 0; container-type: inline-size; }
+  .panel.speed { flex: 0 0 auto; gap: 6px 16px; }
+  /* 시계 숫자는 카드 내용 폭(cqw) 안에 들어가도록 함께 제한 — 폰트가 바뀌어도 넘치지 않는다 */
+  .clockcard .clock-hm {
+    font-size: clamp(84px, min(28vh, 12.7vw), 220px);
+    font-size: min(clamp(84px, min(28vh, 12.7vw), 220px), 32.5cqw);
+  }
+  .clockcard .clock-sec {
+    font-size: clamp(26px, min(8.4vh, 3.8vw), 66px);
+    font-size: min(clamp(26px, min(8.4vh, 3.8vw), 66px), 10.6cqw);
+  }
+}
+@media (min-width: 680px) and (orientation: landscape) and (max-height: 500px) {
+  .panel.clockcard, .panel.speed { padding: 6px 10px; border-radius: 14px; }
+  .panel.speed { gap: 5px 12px; }
+  .clockcard .clock-hm {
+    font-size: clamp(44px, min(31.5vh, 11vw), 150px);
+    font-size: min(clamp(44px, min(31.5vh, 11vw), 150px), 32.5cqw);
+  }
+  .clockcard .clock-sec {
+    font-size: clamp(16px, min(9.5vh, 3.3vw), 45px);
+    font-size: min(clamp(16px, min(9.5vh, 3.3vw), 45px), 10.6cqw);
+  }
+}
+@media (min-width: 680px) and (orientation: landscape) and (max-height: 430px) {
+  .panel.speed { gap: 4px 11px; }
+}
+@media (min-width: 680px) and (orientation: landscape) and (max-height: 345px) {
+  .panel.clockcard, .panel.speed { padding: 5px 8px; border-radius: 12px; }
 }
 """
 
@@ -1049,13 +1106,15 @@ def build_html() -> str:
   </header>
 
   <main class="grid">
-    <section class="clockcol" aria-label="현재 시각">
-      <div class="clock"><span class="clock-hm" id="clockHM">10:35</span><span class="clock-sec" id="clockSec">:22</span></div>
-      <div class="dateline"><span id="dateMain">12월 25일 금요일</span><span id="dateTag">· 크리스마스</span></div>
-      <div class="speed" id="speedBox" aria-label="GPS 속도계">
+    <section class="clockcol" aria-label="현재 시각과 GPS 속도계">
+      <section class="panel clockcard" id="clockCard" aria-label="현재 시각">
+        <div class="clock"><span class="clock-hm" id="clockHM">10:35</span><span class="clock-sec" id="clockSec">:22</span></div>
+        <div class="dateline"><span id="dateMain">12월 25일 금요일</span><span id="dateTag">· 크리스마스</span></div>
+      </section>
+      <section class="panel speed" id="speedBox" aria-label="GPS 속도계">
         <span class="speed-val"><span class="speed-num" id="speedNum">--</span><span class="speed-unit">km/h</span></span>
         <span class="speed-tag"><span class="speed-dot" aria-hidden="true"></span>GPS</span>
-      </div>
+      </section>
     </section>
 
     <section class="panel weather" aria-label="날씨">{weather}
@@ -1158,7 +1217,7 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" widt
 """
 
 SW_JS = r"""/* 차량 대시보드 서비스 워커 — 네트워크 우선, 오프라인일 때만 캐시 */
-const CACHE = 'car-dashboard-v10';
+const CACHE = 'car-dashboard-v11';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 /* GitHub Pages 는 cache-control: max-age=600 이라 일반 fetch 는 최대 10분 묵은 HTML 을 준다.
