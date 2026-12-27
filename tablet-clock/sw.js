@@ -1,5 +1,5 @@
 /* 인천 효성동 대시보드 서비스 워커 — 같은 출처의 앱 파일만 캐시 (stale-while-revalidate) */
-var CACHE = 'ttd-v5';
+var CACHE = 'ttd-v6';
 var ASSETS = [
   './',
   './index.html',
@@ -30,7 +30,7 @@ self.addEventListener('fetch', function (e) {
   var req = e.request;
   if (req.method !== 'GET') return;
   var url = new URL(req.url);
-  if (url.origin !== self.location.origin) return; // 외부 API(날씨, 유튜브)는 네트워크로 직접
+  if (url.origin !== self.location.origin) return; // 외부 API(날씨 등)는 네트워크로 직접
   e.respondWith(
     caches.match(req, { ignoreSearch: true }).then(function (cached) {
       var network = fetch(req).then(function (res) {

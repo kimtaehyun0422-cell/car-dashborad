@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>인천 효성동 대시보드</title>
-<meta name="description" content="인천 효성동 기준 태블릿 탁상 시계 · 날씨 · 일정 · 유튜브 뮤직 대시보드">
+<meta name="description" content="인천 효성동 기준 태블릿 탁상 시계 · 날씨 · 일정 · 월간 달력 대시보드">
 <meta name="theme-color" content="#FAF8F4">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -51,6 +51,7 @@
   --check-border: #C9C2B6;
   --danger: #C4705F;
   --holiday: #D2604C;
+  --sat: #5E86B0;
   --holiday-soft: #FBE7E1;
   --holiday-ink: #A94C3A;
   --control-bg: rgba(255, 255, 255, .74);
@@ -97,6 +98,7 @@
   --check-border: #5B564F;
   --danger: #E08B79;
   --holiday: #F0937F;
+  --sat: #8CB3DF;
   --holiday-soft: #3A2925;
   --holiday-ink: #F4B3A3;
   --control-bg: rgba(255, 255, 255, .055);
@@ -158,27 +160,46 @@ button { -webkit-user-select: none; user-select: none; }
 .left {
   display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
+  text-align: center;
   min-width: 0;
   padding-left: 0;
+  padding-right: 0;
   container-type: inline-size;
   container-name: leftcol;
 }
 .clock {
   display: flex;
   align-items: baseline;
+  justify-content: center;
   gap: clamp(5px, 0.9vw, 18px);
   line-height: .88;
   letter-spacing: -0.04em;
   color: var(--text);
   white-space: nowrap;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
   /* 시계를 왼쪽 칸 너비에 꽉 차게 크게 (cqw 미지원 브라우저는 vw 값 사용) */
-  font-size: clamp(90px, 18.6vw, 400px);
-  font-size: clamp(86px, 33.8cqw, 400px);
+  /* 12시간제 기본: 가장 넓은 "10:00" 기준으로 칸 너비의 약 96% */
+  font-size: clamp(90px, 20vw, 400px);
+  font-size: clamp(90px, 36.2cqw, 400px);
+}
+.clock.is24 {
+  /* 24시간제: "00:00" 기준 약 96% */
+  font-size: clamp(86px, 18.6vw, 400px);
+  font-size: clamp(86px, 33.6cqw, 400px);
 }
 .clock.has-secs {
-  font-size: clamp(76px, 15.3vw, 340px);
-  font-size: clamp(74px, 27.8cqw, 340px);
+  /* 12시간제 + 초: "10:00:00" 기준 약 96% */
+  font-size: clamp(76px, 16.2vw, 360px);
+  font-size: clamp(76px, 29.2cqw, 360px);
+}
+.clock.is24.has-secs {
+  /* 24시간제 + 초: "00:00:00" 기준 약 96% */
+  font-size: clamp(74px, 15.2vw, 340px);
+  font-size: clamp(74px, 27.5cqw, 340px);
 }
 .clock .time {
   font-weight: 700;
@@ -197,16 +218,23 @@ button { -webkit-user-select: none; user-select: none; }
 .dateline {
   display: flex;
   align-items: baseline;
+  justify-content: center;
   gap: clamp(10px, 1vw, 18px);
   margin-top: clamp(12px, 2.2vh, 28px);
+  text-align: center;
 }
 .date {
-  font-size: clamp(20px, 2.9vw, 46px);
+  font-size: clamp(20px, 11.1cqw, 124px);
   color: var(--text-soft);
-  letter-spacing: .02em;
+  font-weight: 700;
+  letter-spacing: .01em;
+  white-space: nowrap;
+}
+.clock.is24 + .dateline .date {
+  font-size: clamp(20px, 11.9cqw, 132px);
 }
 .dateline .ampm {
-  font-size: clamp(16px, 2.05vw, 33px);
+  font-size: .70em;
   font-weight: 700;
   letter-spacing: .02em;
   color: var(--muted);
@@ -215,7 +243,8 @@ button { -webkit-user-select: none; user-select: none; }
   margin-top: clamp(16px, 2.8vh, 34px);
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
+  text-align: center;
   gap: clamp(10px, 1.5vh, 18px);
   min-width: 0;
   max-width: 100%;
@@ -223,7 +252,9 @@ button { -webkit-user-select: none; user-select: none; }
 .weather-pill {
   display: inline-flex;
   align-items: center;
-  gap: .42em;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 .42em;
   max-width: 100%;
   padding: .55em 1.15em .6em;
   border-radius: 999px;
@@ -231,10 +262,12 @@ button { -webkit-user-select: none; user-select: none; }
   color: var(--pill-text);
   border: none;
   font-weight: 700;
-  font-size: clamp(17px, 2.45vw, 37px);
+  font-size: clamp(17px, 3.45vw, 70px);
+  font-size: clamp(17px, 6.45cqw, 72px);
   letter-spacing: -0.005em;
   line-height: 1.25;
   cursor: pointer;
+  text-align: center;
   white-space: nowrap;
   box-shadow: 0 1px 0 rgba(255, 255, 255, .35) inset, 0 3px 10px rgba(150, 110, 60, .08);
   transition: transform .15s ease, background-color .35s ease, color .35s ease;
@@ -243,12 +276,16 @@ button { -webkit-user-select: none; user-select: none; }
 .weather-pill .w-emoji { line-height: 1; }
 .weather-pill .w-sep { opacity: .5; }
 .weather-sub {
-  font-size: clamp(13.5px, 1.5vw, 23px);
+  font-size: clamp(13.5px, 3.2vw, 66px);
+  font-size: clamp(13.5px, 6.1cqw, 69px);
   color: var(--muted);
-  letter-spacing: .01em;
-  padding-left: .25em;
-  line-height: 1.4;
+  font-weight: 700;
+  letter-spacing: .005em;
+  padding-left: 0;
+  line-height: 1.32;
   max-width: 100%;
+  text-align: center;
+  text-wrap: balance;
 }
 
 /* ------------------------- right: controls & cards ------------------------- */
@@ -454,163 +491,128 @@ button { -webkit-user-select: none; user-select: none; }
   line-height: 1.4;
 }
 
-/* music card */
-.music-card {
+/* monthly calendar card */
+.calendar-card {
   flex: 1 1 auto;
   min-height: 0;
-  max-height: clamp(250px, 42vh, 470px);
+  max-height: clamp(250px, 46vh, 470px);
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  padding: clamp(16px, 1.9vw, 28px) clamp(16px, 1.95vw, 28px);
+  gap: clamp(4px, .8vh, 10px);
+  padding: clamp(12px, 1.5vw, 22px) clamp(14px, 1.7vw, 24px);
 }
-.player { display: flex; align-items: center; gap: clamp(14px, 1.75vw, 28px); min-width: 0; }
-.album {
-  position: relative;
-  flex: none;
-  width: clamp(104px, 11.6vw, 168px);
-  aspect-ratio: 1;
-  border-radius: clamp(16px, 1.55vw, 26px);
-  overflow: hidden;
-  box-shadow: 0 10px 26px rgba(120, 80, 40, .24);
-  background: linear-gradient(140deg, #EACEA8 0%, #CA9A67 55%, #8E6238 100%);
-  cursor: pointer;
-  transition: transform .16s ease, box-shadow .16s ease;
-}
-.album:hover { transform: scale(1.02); box-shadow: 0 13px 30px rgba(120, 80, 40, .3); }
-.album:active { transform: scale(.975); }
-.album img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 2; display: block; }
-.album img[hidden] { display: none; }
-.album-fallback {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  color: rgba(255, 248, 235, .92);
-  font-size: clamp(38px, 3.6vw, 58px);
-  font-weight: 700;
-  background:
-    radial-gradient(circle at 74% 26%, rgba(255, 240, 200, .75) 0 12%, transparent 13%),
-    radial-gradient(circle at 30% 80%, rgba(90, 55, 25, .4), transparent 55%),
-    linear-gradient(140deg, #EACEA8 0%, #CA9A67 55%, #8E6238 100%);
-}
-.yt-badge {
-  position: absolute;
-  left: 6%;
-  bottom: 6%;
-  z-index: 3;
-  width: 24%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: #FF0000;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, .28), 0 0 0 2px rgba(255, 255, 255, .55);
-}
-.yt-badge svg { width: 48%; height: 48%; color: #fff; }
-.p-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.p-top { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.p-title {
-  flex: 1;
-  min-width: 0;
-  font-size: clamp(18px, 1.78vw, 28px);
+.cal-head { margin-bottom: 0; }
+.cal-title {
+  display: inline-flex;
+  align-items: center;
+  gap: .38em;
+  font-size: clamp(13px, 1.18vw, 17px);
   font-weight: 700;
   color: var(--text);
   letter-spacing: -0.01em;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-  transition: color .15s ease;
 }
-.p-title:hover { color: var(--accent); }
-.p-time { flex: none; font-size: clamp(12px, 1.02vw, 15px); color: var(--muted); white-space: nowrap; font-feature-settings: 'tnum'; }
-.p-sub {
-  margin-top: 3px;
-  font-size: clamp(14px, 1.38vw, 21px);
-  color: var(--muted);
+.cal-title .cal-ico { font-size: 1.05em; line-height: 1; }
+.cal-month {
+  font-size: clamp(14px, 1.35vw, 20px);
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.01em;
+  padding: 3px 7px;
+  border-radius: 9px;
+  cursor: pointer;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-height: 1.25em;
-  cursor: pointer;
-  transition: color .15s ease;
+  transition: color .15s ease, background-color .15s ease;
 }
-.p-sub:hover { color: var(--accent); }
-.p-controls {
+.cal-month:hover { color: var(--accent); background: var(--hover); }
+.cal-month:active { transform: scale(.96); }
+.cal-nav { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.cal-btn {
+  border: 1px solid var(--control-border);
+  background: var(--control-bg);
+  color: var(--text-soft);
+  border-radius: 999px;
+  height: clamp(24px, 2.2vw, 30px);
+  min-width: clamp(24px, 2.2vw, 30px);
+  padding: 0 8px;
+  font-size: clamp(11px, .95vw, 13px);
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  line-height: 1;
+  transition: background-color .15s ease, color .15s ease, transform .12s ease;
+}
+.cal-btn:hover { background: var(--pill); color: var(--pill-text); }
+.cal-btn:active { transform: scale(.94); }
+.cal-btn.nav { padding: 0; font-size: clamp(15px, 1.35vw, 19px); }
+.cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  font-size: clamp(10px, .85vw, 12px);
+  font-weight: 700;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.cal-weekdays span:nth-child(1) { color: var(--holiday); }
+.cal-weekdays span:nth-child(7) { color: var(--sat); }
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  grid-auto-rows: 1fr;
+  flex: 1;
+  min-height: 0;
+  row-gap: 1px;
+  column-gap: 1px;
+}
+.cal-day {
+  position: relative;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-weight: 700;
+  font-size: clamp(11px, 1.05vw, 15px);
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: clamp(18px, 2.2vw, 38px);
-  margin: clamp(10px, 1.6vh, 22px) 0 clamp(9px, 1.4vh, 18px);
-}
-.p-btn {
-  border: none;
-  background: var(--input-bg);
-  color: var(--text-soft);
-  width: clamp(48px, 4vw, 56px);
-  height: clamp(48px, 4vw, 56px);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
+  gap: 1px;
   padding: 0;
-  border-radius: 50%;
-  transition: transform .12s ease, opacity .2s ease, background-color .2s ease, color .2s ease;
+  min-width: 0;
+  min-height: clamp(25px, 3.2vh, 36px);
+  border-radius: 10px;
+  cursor: pointer;
+  font-feature-settings: 'tnum';
+  transition: background-color .15s ease, transform .12s ease;
 }
-.p-btn:hover { background: var(--pill); color: var(--text); }
-.p-btn svg { width: 46%; height: 46%; display: block; }
-.p-btn:active { transform: scale(.9); }
-.p-btn:disabled { opacity: .25; cursor: default; }
-.p-btn.play {
-  width: clamp(58px, 4.9vw, 70px);
-  height: clamp(58px, 4.9vw, 70px);
+.cal-day:hover { background: var(--hover); }
+.cal-day:active { transform: scale(.94); }
+.cal-day.blank { visibility: hidden; pointer-events: none; }
+.cal-day .cal-num {
+  display: inline-grid;
+  place-items: center;
+  width: 1.8em;
+  height: 1.8em;
+  border-radius: 999px;
+  line-height: 1;
+}
+.cal-day.sun .cal-num, .cal-day.holiday .cal-num { color: var(--holiday); }
+.cal-day.sat .cal-num { color: var(--sat); }
+.cal-day.today .cal-num {
   background: var(--accent);
   color: var(--accent-ink);
-  box-shadow: 0 6px 18px rgba(130, 95, 45, .26);
+  box-shadow: 0 4px 10px rgba(130, 95, 45, .24);
 }
-.p-btn.play:hover { background: var(--accent); color: var(--accent-ink); }
-.p-btn.play svg { width: 42%; height: 42%; }
-.p-btn.play .pauseIcon { display: none; }
-.p-btn.play.playing .playIcon { display: none; }
-.p-btn.play.playing .pauseIcon { display: block; }
-.p-bar {
-  position: relative;
-  height: clamp(7px, .7vw, 10px);
-  border-radius: 999px;
-  background: var(--track);
-  cursor: pointer;
-  margin: 10px 0 6px;
-  touch-action: none;
-}
-.p-bar::before { content: ''; position: absolute; inset: -14px 0; }
-.p-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; border-radius: 999px; background: var(--accent); transition: width .25s linear; }
-.p-knob {
-  position: absolute;
-  top: 50%;
-  left: 0%;
-  width: clamp(16px, 1.4vw, 22px);
-  height: clamp(16px, 1.4vw, 22px);
+.cal-dot {
+  width: clamp(4px, .38vw, 5.5px);
+  height: clamp(4px, .38vw, 5.5px);
   border-radius: 50%;
   background: var(--accent);
-  transform: translate(-50%, -50%);
-  box-shadow: 0 1px 5px rgba(0, 0, 0, .22);
-  transition: left .25s linear;
+  flex: none;
 }
-.p-bar.dragging .p-fill, .p-bar.dragging .p-knob { transition: none; }
-.p-bar.live .p-fill { width: 100% !important; opacity: .55; transition: none; }
-.p-bar.live .p-knob { display: none; }
-.p-status {
-  margin-top: 4px;
-  font-size: clamp(12px, 1.02vw, 15px);
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-height: 1.3em;
-  line-height: 1.3;
-}
-.p-status.err { color: var(--danger); }
+.cal-day.dot-holiday .cal-dot { background: var(--holiday); }
 
 /* 앱으로 바로 열기 힌트 */
 .tap-arrow {
@@ -838,16 +840,6 @@ details.help ol { padding-left: 18px; margin: 6px 0 0; line-height: 1.65; }
 details.help p { margin: 6px 0 0; line-height: 1.55; }
 
 /* ------------------------- misc ------------------------- */
-#ytHost {
-  position: fixed;
-  left: -9999px;
-  top: 0;
-  width: 360px;
-  height: 220px;
-  overflow: hidden;
-  opacity: 0;
-  pointer-events: none;
-}
 #dim {
   position: fixed;
   inset: 0;
@@ -893,39 +885,29 @@ details.help p { margin: 6px 0 0; line-height: 1.55; }
     align-content: start;
   }
   .left { align-items: center; justify-content: flex-start; text-align: center; padding: 3.5vh 0 0; }
-  .clock { justify-content: center; font-size: min(29vw, 275px); letter-spacing: -0.04em; }
-  .clock.has-secs { font-size: min(24vw, 230px); }
-  .date { font-size: clamp(15px, 4.2vw, 27px); }
+  .clock { justify-content: center; letter-spacing: -0.04em; }
   .weather { align-items: center; }
-  .weather-pill { font-size: clamp(13.5px, 3.6vw, 22px); justify-content: center; flex-wrap: wrap; white-space: normal; row-gap: 0; }
-  .weather-sub { font-size: clamp(11px, 2.7vw, 14.5px); padding-left: 0; text-align: center; }
+  .weather-pill { justify-content: center; flex-wrap: wrap; white-space: normal; row-gap: 0; }
+  .weather-sub { padding-left: 0; text-align: center; }
   .right { justify-content: flex-start; width: 100%; max-width: 640px; margin: 0 auto; }
   .ev-list { max-height: 30vh; }
 }
 @media (orientation: portrait) and (min-height: 1000px) {
-  .left { padding-top: 7vh; }
-  .clock { font-size: min(28vw, 270px); }
-  .clock.has-secs { font-size: min(22.5vw, 220px); }
+  .left { padding-top: 6vh; }
 }
 @media (orientation: landscape) and (max-height: 620px) {
   .app { padding: 10px 18px; column-gap: 18px; }
-  .clock { font-size: min(18.6vw, 26vh); font-size: min(33.8cqw, 26vh); }
-  .clock.has-secs { font-size: min(15.3vw, 21.5vh); font-size: min(27.8cqw, 21.5vh); }
-  .date { font-size: clamp(13px, 3vh, 20px); }
-  .dateline { margin-top: 6px; }
-  .weather { margin-top: 8px; gap: 5px; }
-  .weather-pill { font-size: clamp(12px, 2.9vh, 18px); }
-  .weather-sub { font-size: clamp(10px, 2.2vh, 13px); }
+  .dateline { margin-top: 8px; }
+  .weather { margin-top: 10px; gap: 7px; }
   .card { padding: 9px 13px; border-radius: 16px; }
   .dday-popup { padding: 9px 13px; }
   .right { gap: 7px; }
   .ev-list { max-height: 20vh; }
-  .music-card { max-height: 48vh; padding: 10px 15px; }
-  .album { width: clamp(84px, 21vh, 132px); }
-  .p-btn { width: clamp(44px, 10vh, 52px); height: clamp(44px, 10vh, 52px); }
-  .p-btn.play { width: clamp(52px, 12vh, 62px); height: clamp(52px, 12vh, 62px); }
-  .p-controls { margin: 6px 0 6px; }
-  .p-status { display: none; }
+  .calendar-card { max-height: 44vh; padding: 8px 12px; gap: 2px; }
+  .cal-btn { height: 22px; min-width: 22px; font-size: 10.5px; padding: 0 6px; }
+  .cal-btn.nav { font-size: 14px; padding: 0; }
+  .cal-day { min-height: 20px; font-size: 10.5px; }
+  .cal-day .cal-num { width: 1.65em; height: 1.65em; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
@@ -953,7 +935,7 @@ details.help p { margin: 6px 0 0; line-height: 1.55; }
 
 <main class="app">
   <section class="left" aria-label="시계와 날씨">
-    <div class="clock" id="clock" aria-label="현재 시각">
+    <div class="clock" id="clock" role="button" tabindex="0" aria-label="현재 시각 · 눌러서 삼성 시계 앱 열기" title="눌러서 삼성 시계 앱 열기">
       <span class="time" id="clockTime">--:--</span>
       <span class="sec" id="clockSec" hidden>:00</span>
     </div>
@@ -1017,44 +999,23 @@ details.help p { margin: 6px 0 0; line-height: 1.55; }
       </div>
     </article>
 
-    <article class="card music-card" aria-label="유튜브 뮤직 재생기">
-      <div class="player">
-        <div class="album" id="albumBox" title="눌러서 유튜브 뮤직 앱 열기">
-          <img id="albumArt" alt="" hidden>
-          <div class="album-fallback" aria-hidden="true">♪</div>
-          <span class="yt-badge" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="8,5 19,12 8,19" fill="currentColor"/></svg></span>
-        </div>
-        <div class="p-info">
-          <div class="p-top">
-            <div class="p-title" id="trackTitle" title="눌러서 유튜브 뮤직 앱 열기">유튜브 뮤직</div>
-            <span class="tap-arrow" aria-hidden="true">↗</span>
-            <div class="p-time" id="trackTime">0:00 / 0:00</div>
-          </div>
-          <div class="p-sub" id="trackArtist" title="눌러서 유튜브 뮤직 앱 열기">설정에서 노래·재생목록 주소를 넣을 수 있어요</div>
-          <div class="p-controls">
-            <button type="button" class="p-btn" id="prevBtn" aria-label="이전 곡" title="이전 곡" disabled>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="19,19 9,12 19,5 19,19" fill="currentColor" stroke="none"/><line x1="5.5" y1="5" x2="5.5" y2="19"/></svg>
-            </button>
-            <button type="button" class="p-btn play" id="playBtn" aria-label="재생" title="재생 / 일시정지">
-              <svg class="playIcon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="7,4.5 20,12 7,19.5" fill="currentColor"/></svg>
-              <svg class="pauseIcon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="4.5" width="4" height="15" rx="1.4" fill="currentColor"/><rect x="13.5" y="4.5" width="4" height="15" rx="1.4" fill="currentColor"/></svg>
-            </button>
-            <button type="button" class="p-btn" id="nextBtn" aria-label="다음 곡" title="다음 곡" disabled>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5,19 15,12 5,5 5,19" fill="currentColor" stroke="none"/><line x1="18.5" y1="5" x2="18.5" y2="19"/></svg>
-            </button>
-          </div>
-          <div class="p-bar" id="trackBar" role="slider" aria-label="재생 위치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
-            <div class="p-fill" id="trackFill"></div>
-            <div class="p-knob" id="trackKnob"></div>
-          </div>
-          <div class="p-status" id="musicStatus">▶ 눌러서 재생 · 첫 터치가 필요해요</div>
+    <article class="card calendar-card" aria-label="월간 달력">
+      <div class="card-head cal-head">
+        <div class="cal-title"><span class="cal-ico" aria-hidden="true">📅</span>월간 달력</div>
+        <div class="cal-month" id="calMonth" role="button" tabindex="0" title="눌러서 삼성 캘린더 앱 열기">----년 --월</div>
+        <div class="cal-nav" role="group" aria-label="달력 이동">
+          <button type="button" class="cal-btn nav" id="calPrev" aria-label="이전 달" title="이전 달">‹</button>
+          <button type="button" class="cal-btn" id="calToday" aria-label="오늘 달로 이동" title="오늘 달로 이동">오늘</button>
+          <button type="button" class="cal-btn nav" id="calNext" aria-label="다음 달" title="다음 달">›</button>
         </div>
       </div>
+      <div class="cal-weekdays" aria-hidden="true">
+        <span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>
+      </div>
+      <div class="cal-grid" id="calGrid" role="grid" aria-label="월간 달력 날짜"></div>
     </article>
   </section>
 </main>
-
-<div id="ytHost" aria-hidden="true"><div id="ytPlayer"></div></div>
 
 <!-- 일정 추가/수정 -->
 <div class="modal" id="eventModal" aria-hidden="true">
@@ -1168,17 +1129,6 @@ details.help p { margin: 6px 0 0; line-height: 1.55; }
       </details>
     </section>
 
-    <section class="sec">
-      <div class="sec-title">🎵 유튜브 뮤직 재생</div>
-      <div class="sec-desc">유튜브 뮤직 앱 → 노래나 재생목록 → <b>공유 → 링크 복사</b> → 여기에 붙여넣어요. 유튜브 일반 주소·재생목록 주소도 돼요.</div>
-      <div class="field">
-        <input class="text-input" id="ytInput" type="url" inputmode="url" placeholder="https://music.youtube.com/watch?v=..." autocomplete="off" spellcheck="false" aria-label="유튜브 주소">
-        <button type="button" class="btn primary" id="btnYtSave">적용</button>
-        <button type="button" class="btn ghost" id="btnYtReset">기본 목록으로</button>
-      </div>
-      <div class="status-line" id="ytStatus"></div>
-      <div class="sec-desc small">브라우저 정책상 자동재생은 막혀 있어서, 대시보드 카드의 <b>▶</b>를 한 번 눌러야 소리가 나와요.</div>
-    </section>
   </div>
 </div>
 

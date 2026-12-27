@@ -11,8 +11,6 @@
   var WD = ['일', '월', '화', '수', '목', '금', '토'];
   var DEFAULT_LOC = { name: '인천 효성동', lat: 37.5305, lon: 126.7068 };
   var ICS_HORIZON_DAYS = 180;
-  var YT_DEFAULT = { kind: 'playlist', listId: 'PLoreIZ_Gr_Bm1dIcmVeGutbVfOxkY-nky', videoId: null, raw: '', title: 'Lofi Study', author: 'Lofi Study' };
-  var YT_OLD_DEFAULT_LIST = 'PL6NdkXsPL07LBOz-XhgCJJGlI4jarMKzp'; // 예전 기본값(1시간 통짜 믹스 모음) → 새 기본값으로 자동 이전
   var WEATHER_REFRESH_MS = 15 * 60 * 1000;
   var ICS_REFRESH_MS = 55 * 60 * 1000;
   var HOLIDAY_REFRESH_MS = 24 * 60 * 60 * 1000;
@@ -129,14 +127,11 @@
   ];
   var storedTheme = store.get('theme', 'auto');
   var storedEvents = store.get('events', undefined);
-  var storedYt = store.get('yt', null);
   var storedIcsUrl = store.get('icsUrl', '');
   var storedIcsCache = store.get('icsCache', null);
   var storedGpsPlace = store.get('gpsPlace', null);
   var storedHolidayRemote = store.get('holidayRemote', null);
 
-  var ytInitial = (storedYt && typeof storedYt === 'object' && (storedYt.listId || storedYt.videoId)) ? storedYt : Object.assign({}, YT_DEFAULT);
-  if (ytInitial.kind === 'playlist' && ytInitial.listId === YT_OLD_DEFAULT_LIST && !ytInitial.raw) ytInitial = Object.assign({}, YT_DEFAULT);
 
   var state = {
     themePref: (storedTheme === 'day' || storedTheme === 'night') ? storedTheme : 'auto',
@@ -151,7 +146,6 @@
     manualEvents: Array.isArray(storedEvents)
       ? storedEvents.filter(function (e) { return e && typeof e.date === 'string' && typeof e.title === 'string'; }).map(function (e) { return { id: e.id || uid(), date: e.date, title: e.title }; })
       : SEED_EVENTS.map(function (e) { return { id: uid(), date: e.date, title: e.title }; }),
-    yt: ytInitial,
     icsUrl: typeof storedIcsUrl === 'string' ? storedIcsUrl : '',
     icsCache: null,
     icsAt: 0,
@@ -184,9 +178,7 @@
     dim: $('dim'), toast: $('toast'),
     scheduleCard: $('scheduleCard'), evList: $('evList'), icsCardNote: $('icsCardNote'), addEventBtn: $('addEventBtn'),
     ddayPopup: $('ddayPopup'), ddayTitle: $('ddayTitle'), ddayOthers: $('ddayOthers'), ddayWhen: $('ddayWhen'), ddayOk: $('ddayOk'),
-    albumBox: $('albumBox'), albumArt: $('albumArt'), trackTitle: $('trackTitle'), trackArtist: $('trackArtist'), trackTime: $('trackTime'),
-    prevBtn: $('prevBtn'), playBtn: $('playBtn'), nextBtn: $('nextBtn'),
-    trackBar: $('trackBar'), trackFill: $('trackFill'), trackKnob: $('trackKnob'), musicStatus: $('musicStatus'),
+    calMonth: $('calMonth'), calPrev: $('calPrev'), calToday: $('calToday'), calNext: $('calNext'), calGrid: $('calGrid'),
     wakeBtn: $('wakeBtn'), fsBtn: $('fsBtn'), settingsBtn: $('settingsBtn'),
     eventModal: $('eventModal'), evModalTitle: $('evModalTitle'), evTitle: $('evTitle'), evDate: $('evDate'), evSave: $('evSave'), evCancel: $('evCancel'), evDelete: $('evDelete'), evClose: $('evClose'),
     settingsModal: $('settingsModal'), settingsClose: $('settingsClose'),
@@ -195,7 +187,6 @@
     gpsSwitch: $('gpsSwitch'), btnGpsNow: $('btnGpsNow'), gpsStatus: $('gpsStatus'),
     icsInput: $('icsInput'), btnIcsSave: $('btnIcsSave'), btnIcsSync: $('btnIcsSync'), btnIcsClear: $('btnIcsClear'), icsStatus: $('icsStatus'),
     setHolidays: $('setHolidays'), holidayStatus: $('holidayStatus'),
-    ytInput: $('ytInput'), btnYtSave: $('btnYtSave'), btnYtReset: $('btnYtReset'), ytStatus: $('ytStatus'),
     themeBtns: Array.prototype.slice.call(document.querySelectorAll('.theme-seg button'))
   };
 
@@ -264,21 +255,23 @@
   });
 
   function openAndroidApp(kind) {
+    // Samsung Galaxy 태블릿(One UI)에서 바로 앱이 열리도록 패키지 지정 · Android에서는 웹 fallback을 넣지 않음
     var intents = {
-      ytmusic: 'intent://music.youtube.com/#Intent;scheme=https;package=com.google.android.apps.youtube.music;S.browser_fallback_url=https%3A%2F%2Fmusic.youtube.com%2F;end',
-      calendar: 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.samsung.android.calendar;S.browser_fallback_url=https%3A%2F%2Fcalendar.google.com%2F;end',
-      weather: 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.sec.android.daemonapp;S.browser_fallback_url=https%3A%2F%2Fweather.naver.com%2F;end'
+      clock: 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.sec.android.app.clockpackage;end',
+      calendar: 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.samsung.android.calendar;end',
+      weather: 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.sec.android.daemonapp;end'
     };
     var fallbacks = {
-      ytmusic: 'https://music.youtube.com/',
       calendar: 'https://calendar.google.com/',
       weather: 'https://weather.naver.com/'
     };
     if (!intents[kind]) return;
     if (/Android/i.test(navigator.userAgent || '')) {
       try { window.location.href = intents[kind]; return; } catch (e) {}
+      return;
     }
-    // 안드로이드가 아니면 같은 서비스의 웹 페이지를 새 창으로 열어요
+    // 안드로이드가 아니면(데스크톱 미리보기) 같은 서비스의 웹 페이지를 새 창으로 열어요
+    if (!fallbacks[kind]) return;
     try { window.open(fallbacks[kind], '_blank', 'noopener'); } catch (e) {}
   }
 
@@ -292,6 +285,7 @@
       ampm = p.h < 12 ? 'AM' : 'PM';
     }
     el.clock.classList.toggle('has-secs', !!state.showSecs);
+    el.clock.classList.toggle('is24', !!state.is24);
     el.clockTime.textContent = hStr + ':' + pad2(p.mi);
     if (state.showSecs) { el.clockSec.textContent = ':' + pad2(p.s); el.clockSec.hidden = false; }
     else el.clockSec.hidden = true;
@@ -957,6 +951,7 @@
     }
     renderCardNote();
     renderDdayPopup(today, items.filter(function (it) { return it.dateKey === today; }));
+    renderCalendar();
   }
 
   // 오늘(D-DAY) 일정 팝업 — 일정 카드 자리를 그대로 덮어 보여 주고, 확인을 누르면 오늘은 닫아 둠
@@ -1346,355 +1341,137 @@
   }
 
   // ------------------------------------------------------------------
-  // 유튜브 뮤직 (YouTube IFrame Player API)
+  // 월간 달력 (수동 일정 · 구글 캘린더 ICS · 대한민국 공휴일)
   // ------------------------------------------------------------------
-  var ytPlayer = null, ytReady = false, ytApiPromise = null, ytApiFailed = false;
-  var ytErrShown = false, ytStateNum = -1, pendingPlay = false;
-  var currentVideoId = null, ytDur = 0, seeking = false;
-
-  function setMusicStatus(text, cls) {
-    el.musicStatus.textContent = text || '';
-    el.musicStatus.className = 'p-status' + (cls ? ' ' + cls : '');
-  }
-  function parseYtInput(input) {
-    var raw = String(input || '').trim();
-    if (!raw) return null;
-    if (/^(PL|UU|OLAK5uy_|LL|FL|RD)[A-Za-z0-9_-]{10,}$/.test(raw)) return { kind: 'playlist', listId: raw, videoId: null };
-    if (/^[A-Za-z0-9_-]{11}$/.test(raw)) return { kind: 'video', videoId: raw, listId: null };
-    var u;
-    try { u = new URL(/^[a-z]+:\/\//i.test(raw) ? raw : 'https://' + raw); } catch (e) { return null; }
-    var host = u.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
-    if (!(/(^|\.)youtube\.com$/.test(host) || host === 'youtu.be' || host === 'music.youtube.com')) return null;
-    var v = null, list = null;
-    if (host === 'youtu.be') {
-      v = u.pathname.split('/')[1] || null;
-    } else {
-      v = u.searchParams.get('v');
-      if (!v && u.pathname.indexOf('/shorts/') === 0) v = u.pathname.split('/')[2];
-      if (!v && u.pathname.indexOf('/live/') === 0) v = u.pathname.split('/')[2];
-      if (!v && u.pathname.indexOf('/embed/') === 0) v = u.pathname.split('/')[2];
-      list = u.searchParams.get('list');
+  var calCursor = null;
+  function calEnsureCursor() {
+    if (!calCursor) {
+      var p = seoulParts();
+      calCursor = { y: p.y, mo: p.mo };
     }
-    v = (v && /^[A-Za-z0-9_-]{11}$/.test(v)) ? v : null;
-    list = (list && /^[A-Za-z0-9_-]{10,}$/.test(list)) ? list : null;
-    if (v) return { kind: 'video', videoId: v, listId: list };
-    if (list) return { kind: 'playlist', listId: list, videoId: null };
-    return null;
   }
-  function ytHasList() { return !!(state.yt && state.yt.listId); }
-  function updateNavButtons() {
-    var has = ytHasList();
-    el.prevBtn.disabled = !has;
-    el.nextBtn.disabled = !has;
-    el.prevBtn.title = has ? '이전 곡' : '재생목록이 없어요';
-    el.nextBtn.title = has ? '다음 곡' : '재생목록이 없어요';
-  }
-  function setAlbumArt(videoId) {
-    if (!videoId) { el.albumArt.hidden = true; return; }
-    var img = new Image();
-    img.onload = function () { if (currentVideoId === videoId) { el.albumArt.src = img.src; el.albumArt.hidden = false; } };
-    img.onerror = function () { el.albumArt.hidden = true; };
-    img.src = 'https://i.ytimg.com/vi/' + videoId + '/mqdefault.jpg';
-  }
-  function resetTrackUi() {
-    currentVideoId = null;
-    ytDur = 0;
-    el.albumArt.hidden = true;
-    el.albumArt.removeAttribute('src');
-    el.trackTitle.textContent = state.yt.kind === 'playlist' ? '유튜브 재생목록' : '유튜브 영상';
-    el.trackArtist.textContent = '불러오는 중…';
-    el.trackTime.textContent = '0:00 / 0:00';
-    el.trackFill.style.width = '0%';
-    el.trackKnob.style.left = '0%';
-    el.trackBar.classList.remove('live');
-    el.playBtn.classList.remove('playing');
-    el.playBtn.setAttribute('aria-label', '재생');
-    ytErrShown = false;
-  }
-  function ensureYtApi() {
-    if (window.YT && window.YT.Player) return Promise.resolve();
-    if (ytApiPromise) return ytApiPromise;
-    ytApiPromise = new Promise(function (resolve, reject) {
-      var done = false;
-      var prev = window.onYouTubeIframeAPIReady;
-      window.onYouTubeIframeAPIReady = function () {
-        if (typeof prev === 'function') { try { prev(); } catch (e) {} }
-        if (!done) { done = true; resolve(); }
-      };
-      var s = document.createElement('script');
-      s.src = 'https://www.youtube.com/iframe_api';
-      s.async = true;
-      s.onerror = function () { if (!done) { done = true; ytApiPromise = null; ytApiFailed = true; reject(new Error('yt api script failed')); } };
-      document.head.appendChild(s);
-      setTimeout(function () {
-        if (window.YT && window.YT.Player) { if (!done) { done = true; resolve(); } }
-        else if (!done) { done = true; ytApiPromise = null; ytApiFailed = true; reject(new Error('yt api timeout')); }
-      }, 12000);
-    });
-    return ytApiPromise;
-  }
-  function cueSource(src) {
-    if (!ytPlayer || !ytReady) return;
-    try {
-      ytErrShown = false;
-      if (src.kind === 'playlist' && src.listId) {
-        ytPlayer.cuePlaylist({ list: src.listId, listType: 'playlist', index: 0, startSeconds: 0 });
-      } else if (src.videoId) {
-        ytPlayer.cueVideoById({ videoId: src.videoId, startSeconds: 0 });
-      } else if (src.listId) {
-        ytPlayer.cuePlaylist({ list: src.listId, listType: 'playlist', index: 0, startSeconds: 0 });
+  function calendarDayEvents() {
+    var map = Object.create(null);
+    function add(key, item) {
+      if (!key || !item || !item.title) return;
+      if (!map[key]) map[key] = [];
+      var n = normTitle(item.title);
+      for (var i = 0; i < map[key].length; i++) if (normTitle(map[key][i].title) === n) return;
+      map[key].push(item);
+    }
+    var i;
+    for (i = 0; i < state.manualEvents.length; i++) {
+      var ev = state.manualEvents[i];
+      if (ev && ev.date && ev.title) add(ev.date, { title: ev.title, source: 'manual' });
+    }
+    var c = state.icsCache;
+    if (state.icsUrl && c && c.url === state.icsUrl && Array.isArray(c.events)) {
+      for (i = 0; i < c.events.length; i++) {
+        var ce = c.events[i];
+        if (ce && ce.dateKey && ce.title) add(ce.dateKey, { title: ce.title, source: 'ics', timeLabel: ce.timeLabel || null });
       }
-      updateNavButtons();
-    } catch (e) { setMusicStatus('⚠ 플레이어를 준비하지 못했어요', 'err'); }
-  }
-  function initYtPlayer() {
-    if (ytPlayer) return;
-    ensureYtApi().then(function () {
-      if (ytPlayer) return;
-      try {
-        ytPlayer = new window.YT.Player('ytPlayer', {
-          width: 320, height: 180,
-          playerVars: { autoplay: 0, controls: 0, disablekb: 1, fs: 0, playsinline: 1, rel: 0, iv_load_policy: 3, modestbranding: 1, origin: location.origin },
-          events: {
-            onReady: function () {
-              ytReady = true;
-              try { ytPlayer.setLoop(true); } catch (e) {} // 재생목록 끝까지 가면 처음부터 다시 반복
-              cueSource(state.yt);
-              if (pendingPlay) { pendingPlay = false; try { ytPlayer.playVideo(); } catch (e) {} }
-            },
-            onStateChange: onYtState,
-            onError: onYtError
-          }
-        });
-      } catch (e) {
-        setMusicStatus('⚠ YouTube 플레이어를 만들지 못했어요', 'err');
+    }
+    if (state.showHolidays) {
+      var hm = holidayMap();
+      for (var k in hm) {
+        if (Object.prototype.hasOwnProperty.call(hm, k) && hm[k]) add(k, { title: String(hm[k]), source: 'holiday' });
       }
-    }).catch(function () {
-      setMusicStatus('⚠ YouTube를 불러오지 못했어요 · 인터넷 연결을 확인해 주세요', 'err');
+    }
+    return map;
+  }
+  function renderCalendar() {
+    if (!el.calGrid) return;
+    calEnsureCursor();
+    var y = calCursor.y, mo = calCursor.mo;
+    var today = todayKey();
+    if (el.calMonth) el.calMonth.textContent = y + '년 ' + mo + '월';
+    var map = calendarDayEvents();
+    var hmap = state.showHolidays ? holidayMap() : null;
+    var firstDow = new Date(Date.UTC(y, mo - 1, 1)).getUTCDay();
+    var daysInMonth = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    var frag = document.createDocumentFragment();
+    for (var idx = 0; idx < 42; idx++) {
+      var dayNum = idx - firstDow + 1;
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cal-day';
+      if (dayNum < 1 || dayNum > daysInMonth) {
+        btn.className += ' blank';
+        btn.tabIndex = -1;
+        btn.disabled = true;
+        btn.setAttribute('aria-hidden', 'true');
+        frag.appendChild(btn);
+        continue;
+      }
+      var key = dateKeyOf(y, mo, dayNum);
+      var dow = (firstDow + dayNum - 1) % 7;
+      var items = map[key] || [];
+      var isHoliday = !!(hmap && hmap[key]);
+      if (dow === 0) btn.classList.add('sun');
+      if (dow === 6) btn.classList.add('sat');
+      if (isHoliday) btn.classList.add('holiday');
+      if (key === today) btn.classList.add('today');
+      var num = document.createElement('span');
+      num.className = 'cal-num';
+      num.textContent = String(dayNum);
+      btn.appendChild(num);
+      if (items.length) {
+        var dot = document.createElement('span');
+        dot.className = 'cal-dot';
+        var onlyHol = isHoliday && items.every(function (x) { return x.source === 'holiday'; });
+        if (onlyHol) btn.classList.add('dot-holiday');
+        btn.appendChild(dot);
+      }
+      btn.dataset.date = key;
+      btn.setAttribute('aria-label', mo + '월 ' + dayNum + '일 ' + WD[dow] + '요일' + (items.length ? ' · 일정 ' + items.length + '개' : ''));
+      frag.appendChild(btn);
+    }
+    el.calGrid.textContent = '';
+    el.calGrid.appendChild(frag);
+  }
+  function calShift(delta) {
+    calEnsureCursor();
+    calCursor.mo += delta;
+    if (calCursor.mo < 1) { calCursor.mo = 12; calCursor.y--; }
+    else if (calCursor.mo > 12) { calCursor.mo = 1; calCursor.y++; }
+    renderCalendar();
+  }
+  if (el.calPrev) el.calPrev.addEventListener('click', function () { calShift(-1); });
+  if (el.calNext) el.calNext.addEventListener('click', function () { calShift(1); });
+  if (el.calToday) el.calToday.addEventListener('click', function () {
+    var p = seoulParts();
+    calCursor = { y: p.y, mo: p.mo };
+    renderCalendar();
+  });
+  if (el.calMonth) {
+    el.calMonth.addEventListener('click', function () { openAndroidApp('calendar'); });
+    el.calMonth.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAndroidApp('calendar'); }
     });
   }
-  function onYtState(ev) {
-    var st = ev.data;
-    ytStateNum = st;
-    if (st === 1) {
-      ytErrShown = false;
-      pendingPlay = false;
-      el.playBtn.classList.add('playing');
-      el.playBtn.setAttribute('aria-label', '일시정지');
-      setMusicStatus('재생 중', '');
-    } else if (st === 2) {
-      el.playBtn.classList.remove('playing');
-      el.playBtn.setAttribute('aria-label', '재생');
-      if (!ytErrShown) setMusicStatus('일시정지 · ▶를 누르면 이어서 재생돼요', '');
-    } else if (st === 3) {
-      setMusicStatus('버퍼링 중…', '');
-    } else if (st === 5) {
-      el.playBtn.classList.remove('playing');
-      syncTrackMeta(true);
-    } else if (st === 0) {
-      // 한 곡이 끝나면 항상 다음 곡으로 넘어가요 (재생목록은 끝나면 처음으로 반복)
-      var endedId = null;
-      try { var ed = ytPlayer.getVideoData ? ytPlayer.getVideoData() : null; endedId = ed ? ed.video_id : null; } catch (e) {}
-      setTimeout(function () {
-        if (!ytPlayer || !ytReady) return;
-        try {
-          var nowState = ytPlayer.getPlayerState ? ytPlayer.getPlayerState() : -1;
-          if (nowState === 1 || nowState === 3) return; // 이미 다음 곡이 재생 중이면 그대로 둬요
-          var nv = ytPlayer.getVideoData ? ytPlayer.getVideoData() : null;
-          if (endedId && nv && nv.video_id && nv.video_id !== endedId) return;
-          var pl = null;
-          try { pl = ytPlayer.getPlaylist ? ytPlayer.getPlaylist() : null; } catch (e) {}
-          if (ytHasList() && pl && pl.length > 1) {
-            ytPlayer.nextVideo();
-            ytPlayer.playVideo();
-          } else if (ytHasList()) {
-            ytPlayer.loadPlaylist({ list: state.yt.listId, listType: 'playlist', index: 0 });
-            ytPlayer.playVideo();
-          } else {
-            ytPlayer.seekTo(0, true);
-            ytPlayer.playVideo();
-          }
-        } catch (e) {}
-      }, 500);
-    }
-  }
-  function onYtError(ev) {
-    var code = ev && ev.data;
-    var msg = '재생 중 문제가 생겼어요.';
-    if (code === 100) msg = '영상을 찾을 수 없어요 · 주소를 확인해 주세요';
-    else if (code === 101 || code === 150) msg = '이 영상은 다른 사이트에서 재생하도록 허용되지 않았어요';
-    else if (code === 2) msg = '주소가 올바르지 않아요';
-    else if (code === 5) msg = '이 기기에서 재생할 수 없는 형식이에요';
-    ytErrShown = true;
-    setMusicStatus('⚠ ' + msg, 'err');
-  }
-  function syncTrackMeta(force) {
-    if (!ytPlayer || !ytReady) return;
-    var data = null;
-    try { data = ytPlayer.getVideoData ? ytPlayer.getVideoData() : null; } catch (e) {}
-    if (!data || !data.video_id) return;
-    if (data.video_id !== currentVideoId || force) {
-      currentVideoId = data.video_id;
-      ytErrShown = false;
-      el.trackTitle.textContent = data.title || 'YouTube';
-      el.trackTitle.title = (data.title || '유튜브 뮤직') + ' · 눌러서 유튜브 뮤직 앱 열기';
-      var authorFallback = (state.yt && state.yt.kind === 'playlist' && !state.yt.raw) ? 'Lofi Study' : 'YouTube';
-      el.trackArtist.textContent = data.author || authorFallback;
-      setAlbumArt(data.video_id);
-    } else {
-      // 같은 곡이어도 제목·아티스트·앨범 아트가 늦게 채워지면 이어서 반영
-      if (data.title && el.trackTitle.textContent !== data.title) {
-        el.trackTitle.textContent = data.title;
-        el.trackTitle.title = data.title + ' · 눌러서 유튜브 뮤직 앱 열기';
-      }
-      if (data.author && el.trackArtist.textContent !== data.author) el.trackArtist.textContent = data.author;
-    }
-  }
-  function fmtTime(s) {
-    s = Math.max(0, Math.floor(Number(s) || 0));
-    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-    if (h > 0) return h + ':' + pad2(m) + ':' + pad2(sec);
-    return m + ':' + pad2(sec);
-  }
-  function updateProgress(cur, dur) {
-    if (!(dur > 0)) {
-      el.trackBar.classList.add('live');
-      el.trackFill.style.width = '100%';
-      el.trackTime.textContent = 'LIVE';
-      el.trackBar.setAttribute('aria-valuenow', '100');
-      return;
-    }
-    el.trackBar.classList.remove('live');
-    ytDur = dur;
-    var pct = Math.max(0, Math.min(100, (cur / dur) * 100));
-    el.trackFill.style.width = pct + '%';
-    el.trackKnob.style.left = pct + '%';
-    el.trackTime.textContent = fmtTime(cur) + ' / ' + fmtTime(dur);
-    el.trackBar.setAttribute('aria-valuenow', String(Math.round(pct)));
-  }
-  function pollYt() {
-    if (!ytPlayer || !ytReady) return;
-    syncTrackMeta(false);
-    try {
-      var st = ytPlayer.getPlayerState ? ytPlayer.getPlayerState() : -1;
-      var dur = ytPlayer.getDuration ? ytPlayer.getDuration() : 0;
-      var cur = ytPlayer.getCurrentTime ? ytPlayer.getCurrentTime() : 0;
-      if (!seeking) updateProgress(cur, dur);
-      el.playBtn.classList.toggle('playing', st === 1 || st === 3);
-      el.playBtn.setAttribute('aria-label', (st === 1 || st === 3) ? '일시정지' : '재생');
-    } catch (e) {}
-  }
-  function applyYtSource() {
-    resetTrackUi();
-    if (state.yt.kind === 'video' && !state.yt.listId) setMusicStatus('영상 1개 모드 · ▶를 누르면 이 곡이 반복돼요', '');
-    else setMusicStatus('▶ 눌러서 재생 · 첫 터치가 필요해요', '');
-    updateNavButtons();
-    if (ytPlayer && ytReady) cueSource(state.yt);
-    else if (ytApiFailed) { ytApiFailed = false; ytApiPromise = null; initYtPlayer(); }
-  }
-  el.playBtn.addEventListener('click', function () {
-    if (!ytPlayer || !ytReady) {
-      pendingPlay = true;
-      setMusicStatus('플레이어를 준비하는 중…', '');
-      if (ytApiFailed) { ytApiFailed = false; ytApiPromise = null; }
-      initYtPlayer();
-      return;
-    }
-    try {
-      var st = ytPlayer.getPlayerState();
-      if (st === 1 || st === 3) ytPlayer.pauseVideo();
-      else ytPlayer.playVideo();
-    } catch (e) {}
-  });
-  el.nextBtn.addEventListener('click', function () {
-    if (!ytPlayer || !ytReady || !ytHasList()) return;
-    try {
-      var pl = ytPlayer.getPlaylist ? ytPlayer.getPlaylist() : null;
-      if (pl && pl.length) { ytPlayer.nextVideo(); ytPlayer.playVideo(); }
-      else { ytPlayer.loadPlaylist({ list: state.yt.listId, listType: 'playlist', index: 0 }); ytPlayer.playVideo(); }
-    } catch (e) {}
-  });
-  el.prevBtn.addEventListener('click', function () {
-    if (!ytPlayer || !ytReady || !ytHasList()) return;
-    try {
-      var pl = ytPlayer.getPlaylist ? ytPlayer.getPlaylist() : null;
-      if (pl && pl.length) { ytPlayer.previousVideo(); ytPlayer.playVideo(); }
-      else { ytPlayer.loadPlaylist({ list: state.yt.listId, listType: 'playlist', index: 0 }); ytPlayer.playVideo(); }
-    } catch (e) {}
-  });
-  function barRatio(clientX) {
-    var r = el.trackBar.getBoundingClientRect();
-    if (!r.width) return 0;
-    return Math.max(0, Math.min(1, (clientX - r.left) / r.width));
-  }
-  function barPreview(ratio) {
-    el.trackFill.style.width = (ratio * 100) + '%';
-    el.trackKnob.style.left = (ratio * 100) + '%';
-  }
-  var seekRatio = 0;
-  el.trackBar.addEventListener('pointerdown', function (e) {
-    if (!ytPlayer || !ytReady) return;
-    var dur = 0;
-    try { dur = ytPlayer.getDuration(); } catch (err) {}
-    if (!(dur > 0)) return;
-    seeking = true;
-    seekRatio = barRatio(e.clientX);
-    el.trackBar.classList.add('dragging');
-    try { el.trackBar.setPointerCapture(e.pointerId); } catch (err) {}
-    barPreview(seekRatio);
-    el.trackTime.textContent = fmtTime(seekRatio * dur) + ' / ' + fmtTime(dur);
-    e.preventDefault();
-  });
-  el.trackBar.addEventListener('pointermove', function (e) {
-    if (!seeking) return;
-    var dur = 0;
-    try { dur = ytPlayer.getDuration(); } catch (err) {}
-    if (!(dur > 0)) return;
-    seekRatio = barRatio(e.clientX);
-    barPreview(seekRatio);
-    el.trackTime.textContent = fmtTime(seekRatio * dur) + ' / ' + fmtTime(dur);
-  });
-  function endSeek(e) {
-    if (!seeking) return;
-    seeking = false;
-    el.trackBar.classList.remove('dragging');
-    var dur = 0;
-    try { dur = ytPlayer.getDuration(); } catch (err) {}
-    if (dur > 0) {
-      try { ytPlayer.seekTo(Math.max(0, Math.min(dur - 0.3, seekRatio * dur)), true); } catch (err) {}
-    }
-  }
-  el.trackBar.addEventListener('pointerup', endSeek);
-  el.trackBar.addEventListener('pointercancel', endSeek);
-  el.trackBar.addEventListener('keydown', function (e) {
-    if (!ytPlayer || !ytReady) return;
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    try {
-      var dur = ytPlayer.getDuration();
-      if (!(dur > 0)) return;
-      var cur = ytPlayer.getCurrentTime();
-      var next = Math.max(0, Math.min(dur - 0.3, cur + (e.key === 'ArrowRight' ? 5 : -5)));
-      ytPlayer.seekTo(next, true);
-      updateProgress(next, dur);
-      e.preventDefault();
-    } catch (err) {}
+  if (el.calGrid) el.calGrid.addEventListener('click', function (e) {
+    var cell = e.target.closest ? e.target.closest('.cal-day') : null;
+    if (!cell || cell.classList.contains('blank')) return;
+    var key = cell.dataset.date || '';
+    var seg = key.split('-');
+    if (seg.length !== 3) return;
+    var mo = parseInt(seg[1], 10), dd = parseInt(seg[2], 10);
+    var dow = new Date(Date.UTC(+seg[0], mo - 1, dd)).getUTCDay();
+    var items = calendarDayEvents()[key] || [];
+    var head = mo + '월 ' + dd + '일 (' + WD[dow] + ')';
+    if (!items.length) { toast(head + ' · 일정이 없어요'); return; }
+    var names = items.map(function (it) {
+      return (it.source === 'ics' && it.timeLabel) ? (it.timeLabel + ' ' + it.title) : it.title;
+    });
+    var more = names.length > 4 ? ' 외 ' + (names.length - 4) + '개' : '';
+    toast(head + ' · ' + names.slice(0, 4).join(' / ') + more);
   });
 
-  // 뮤직 카드: 앨범 아트나 곡 제목·아티스트를 누르면 유튜브 뮤직 앱 열기 (재생 버튼·진행바 제외)
-  el.albumBox.addEventListener('click', function () { openAndroidApp('ytmusic'); });
-  el.trackTitle.addEventListener('click', function () { openAndroidApp('ytmusic'); });
-  el.trackArtist.addEventListener('click', function () { openAndroidApp('ytmusic'); });
-  var musicArrow = document.querySelector('.p-top .tap-arrow');
-  if (musicArrow) musicArrow.addEventListener('click', function () { openAndroidApp('ytmusic'); });
-
-  // YT 설정 UI
-  function renderYtSettingsStatus(text, cls) {
-    el.ytStatus.className = 'status-line' + (cls ? ' ' + cls : '');
-    if (text) { el.ytStatus.textContent = text; return; }
-    if (state.yt.kind === 'playlist') el.ytStatus.textContent = '기본 재생목록: Lofi Study 곡 모음 (여러 곡 · 곡이 끝나면 다음 곡으로 자동 재생)';
-    else if (state.yt.listId) el.ytStatus.textContent = '영상 1개 + 재생목록 연결됨 · 다음 곡을 누르면 재생목록으로 이어져요';
-    else el.ytStatus.textContent = '영상 1개 모드 · 이 곡만 반복 재생돼요 · 여러 곡은 재생목록 주소를 넣어 주세요';
-  }
+  // 시계를 누르면 삼성 시계(알람) 앱 열기
+  el.clock.addEventListener('click', function () { openAndroidApp('clock'); });
+  el.clock.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAndroidApp('clock'); }
+  });
 
   // ------------------------------------------------------------------
   // 화면 꺼짐 방지(Wake Lock) · 전체화면
@@ -1808,12 +1585,10 @@
     el.dimVal.textContent = state.brightness + '%';
     el.icsInput.value = state.icsUrl || '';
     el.setHolidays.checked = state.showHolidays;
-    el.ytInput.value = (state.yt && state.yt.raw) ? state.yt.raw : '';
     gpsNote = null;
     renderGpsUi();
     renderIcsStatus();
     renderHolidayStatus();
-    renderYtSettingsStatus();
     openModal(el.settingsModal);
   }
   el.settingsBtn.addEventListener('click', openSettings);
@@ -1908,34 +1683,6 @@
     toast('캘린더 연동을 해제했어요');
   });
 
-  // 유튜브 설정
-  el.btnYtSave.addEventListener('click', function () {
-    var parsed = parseYtInput(el.ytInput.value);
-    if (!parsed) {
-      renderYtSettingsStatus('유튜브 영상·재생목록 주소를 인식하지 못했어요. 예: https://music.youtube.com/watch?v=...', 'err');
-      toast('유튜브 주소를 확인해 주세요');
-      return;
-    }
-    state.yt = { kind: parsed.kind, listId: parsed.listId || null, videoId: parsed.videoId || null, raw: el.ytInput.value.trim() };
-    store.set('yt', state.yt);
-    applyYtSource();
-    if (parsed.kind === 'video' && !parsed.listId) {
-      renderYtSettingsStatus('영상 1개만 재생돼요 · 여러 곡을 들으려면 재생목록(playlist?list=…) 주소를 넣어 주세요', 'ok');
-      toast('영상 1개 모드 · 여러 곡은 재생목록 주소를 넣어 주세요');
-    } else {
-      renderYtSettingsStatus('적용됐어요 · 대시보드 카드의 ▶를 눌러 재생해 보세요', 'ok');
-      toast('유튜브 소스를 적용했어요 · ▶를 눌러 재생');
-    }
-  });
-  el.btnYtReset.addEventListener('click', function () {
-    state.yt = Object.assign({}, YT_DEFAULT);
-    store.set('yt', state.yt);
-    el.ytInput.value = '';
-    applyYtSource();
-    renderYtSettingsStatus('기본 로파이 재생목록으로 되돌렸어요', 'ok');
-    toast('기본 재생목록으로 되돌렸어요');
-  });
-
   // ------------------------------------------------------------------
   // 화면 전환 · 연결 상태 · 초기화
   // ------------------------------------------------------------------
@@ -2020,12 +1767,9 @@
     initIcs();
     initHolidays();
 
-    updateNavButtons();
     updateWakeUi('off');
     updateFsUi();
     setTimeout(function () { requestWake(); }, 400);
-    setTimeout(function () { initYtPlayer(); }, 700);
-    setInterval(pollYt, 500);
     initSw();
   }
 
