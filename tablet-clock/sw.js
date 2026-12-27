@@ -26,6 +26,16 @@ self.addEventListener('activate', function (e) {
     caches.keys().then(function (keys) {
       return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
     }).then(function () { return self.clients.claim(); })
+      .then(function () {
+        // 이미 열려 있는 대시보드 창도 새 버전으로 새로고침
+        // (구버전 캐시의 app.js에는 controllerchange 핸들러가 없어서 여기서도 갱신해 준다)
+        // activate 완료를 막지 않도록 navigate 결과는 기다리지 않는다
+        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+          setTimeout(function () {
+            list.forEach(function (c) { c.navigate(c.url).catch(function () {}); });
+          }, 150);
+        }).catch(function () {});
+      })
   );
 });
 
