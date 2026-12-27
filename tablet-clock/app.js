@@ -1145,10 +1145,17 @@
       currentVideoId = data.video_id;
       ytErrShown = false;
       el.trackTitle.textContent = data.title || 'YouTube';
-      el.trackTitle.title = data.title || '';
+      el.trackTitle.title = (data.title || '유튜브 뮤직') + ' · 눌러서 유튜브 뮤직 앱 열기';
       var authorFallback = (state.yt && state.yt.kind === 'playlist' && !state.yt.raw) ? 'Lofi Study' : 'YouTube';
       el.trackArtist.textContent = data.author || authorFallback;
       setAlbumArt(data.video_id);
+    } else {
+      // 같은 곡이어도 제목·아티스트·앨범 아트가 늦게 채워지면 이어서 반영
+      if (data.title && el.trackTitle.textContent !== data.title) {
+        el.trackTitle.textContent = data.title;
+        el.trackTitle.title = data.title + ' · 눌러서 유튜브 뮤직 앱 열기';
+      }
+      if (data.author && el.trackArtist.textContent !== data.author) el.trackArtist.textContent = data.author;
     }
   }
   function fmtTime(s) {
