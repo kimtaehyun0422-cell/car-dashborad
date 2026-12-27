@@ -50,6 +50,9 @@
   --check: #7D9B79;
   --check-border: #C9C2B6;
   --danger: #C4705F;
+  --holiday: #D2604C;
+  --holiday-soft: #FBE7E1;
+  --holiday-ink: #A94C3A;
   --control-bg: rgba(255, 255, 255, .74);
   --control-border: rgba(120, 95, 60, .12);
   --shadow: 0 10px 28px rgba(130, 95, 45, .09), 0 1px 2px rgba(130, 95, 45, .05);
@@ -80,6 +83,9 @@
   --check: #8FB18A;
   --check-border: #5B564F;
   --danger: #E08B79;
+  --holiday: #F0937F;
+  --holiday-soft: #3A2925;
+  --holiday-ink: #F4B3A3;
   --control-bg: rgba(255, 255, 255, .055);
   --control-border: rgba(255, 255, 255, .08);
   --shadow: 0 14px 32px rgba(0, 0, 0, .36), 0 1px 0 rgba(255, 255, 255, .035) inset;
@@ -393,6 +399,20 @@ button { -webkit-user-select: none; user-select: none; }
   flex: none;
   font-size: clamp(10.5px, .95vw, 13px);
   color: var(--muted);
+  white-space: nowrap;
+}
+/* 대한민국 공휴일 행: 붉은/코랄 포인트 + 공휴일 배지 */
+.ev-row.holiday .ev-chip { background: var(--holiday-soft); color: var(--holiday-ink); }
+.ev-row.holiday .ev-chip.hot { background: var(--holiday); color: #FFF8F5; }
+.ev-badge {
+  flex: none;
+  padding: clamp(1px, .2vh, 2px) 6px;
+  border-radius: 999px;
+  background: var(--holiday-soft);
+  color: var(--holiday-ink);
+  font-weight: 700;
+  font-size: clamp(9.5px, .8vw, 11.5px);
+  line-height: 1.35;
   white-space: nowrap;
 }
 .empty-note {
@@ -973,6 +993,16 @@ details.help p { margin: 6px 0 0; line-height: 1.55; }
         <button type="button" class="btn" id="btnGpsNow">📍 지금 위치 확인</button>
       </div>
       <div class="status-line" id="gpsStatus"></div>
+    </section>
+
+    <section class="sec">
+      <div class="sec-title">🇰🇷 대한민국 공휴일</div>
+      <label class="row">
+        <span class="row-label">🇰🇷 대한민국 공휴일 표시 <span class="row-sub">(2026~2027 · 대체공휴일 포함)</span></span>
+        <span class="switch"><input type="checkbox" id="setHolidays"><span class="track"></span></span>
+      </label>
+      <div class="sec-desc">켜 두면 신정·설날·추석·삼일절 같은 <b>대한민국 공휴일</b>과 대체공휴일이 다가오는 일정에 <b>공휴일</b> 배지와 붉은 D-Day 표시로 함께 보여요. 구글의 공휴일 캘린더도 하루에 한 번 자동으로 확인해 앞으로의 공휴일을 보강해요.</div>
+      <div class="status-line" id="holidayStatus"></div>
     </section>
 
     <section class="sec">

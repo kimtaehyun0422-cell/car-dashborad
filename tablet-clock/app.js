@@ -15,6 +15,58 @@
   var YT_OLD_DEFAULT_LIST = 'PL6NdkXsPL07LBOz-XhgCJJGlI4jarMKzp'; // 예전 기본값(1시간 통짜 믹스 모음) → 새 기본값으로 자동 이전
   var WEATHER_REFRESH_MS = 15 * 60 * 1000;
   var ICS_REFRESH_MS = 55 * 60 * 1000;
+  var HOLIDAY_REFRESH_MS = 24 * 60 * 60 * 1000;
+  var HOLIDAY_ICS_URL = 'https://calendar.google.com/calendar/ical/ko.south_korea%23holiday%40group.v.calendar.google.com/public/basic.ics';
+  // 대한민국 공휴일 (관공서 공휴일 · 대체공휴일 포함, 2026~2027) — 내장 기본 목록
+  // 출처: 우주항공청 「2027년 월력요항」(2026.06.29 발표) · 「관공서의 공휴일에 관한 규정」(2026.04.30 개정, 노동절·제헌절 공휴일 지정)
+  var KR_HOLIDAYS = [
+    ['2026-01-01', '신정'],
+    ['2026-02-16', '설날 연휴'],
+    ['2026-02-17', '설날'],
+    ['2026-02-18', '설날 연휴'],
+    ['2026-03-01', '삼일절'],
+    ['2026-03-02', '대체공휴일(삼일절)'],
+    ['2026-05-01', '노동절'],
+    ['2026-05-05', '어린이날'],
+    ['2026-05-24', '부처님오신날'],
+    ['2026-05-25', '대체공휴일(부처님오신날)'],
+    ['2026-06-03', '전국동시지방선거일'],
+    ['2026-06-06', '현충일'],
+    ['2026-07-17', '제헌절'],
+    ['2026-08-15', '광복절'],
+    ['2026-08-17', '대체공휴일(광복절)'],
+    ['2026-09-24', '추석 연휴'],
+    ['2026-09-25', '추석'],
+    ['2026-09-26', '추석 연휴'],
+    ['2026-10-03', '개천절'],
+    ['2026-10-05', '대체공휴일(개천절)'],
+    ['2026-10-09', '한글날'],
+    ['2026-12-25', '성탄절'],
+    ['2027-01-01', '신정'],
+    ['2027-02-06', '설날 연휴'],
+    ['2027-02-07', '설날'],
+    ['2027-02-08', '설날 연휴'],
+    ['2027-02-09', '대체공휴일(설날)'],
+    ['2027-03-01', '삼일절'],
+    ['2027-05-01', '노동절'],
+    ['2027-05-03', '대체공휴일(노동절)'],
+    ['2027-05-05', '어린이날'],
+    ['2027-05-13', '부처님오신날'],
+    ['2027-06-06', '현충일'],
+    ['2027-07-17', '제헌절'],
+    ['2027-07-19', '대체공휴일(제헌절)'],
+    ['2027-08-15', '광복절'],
+    ['2027-08-16', '대체공휴일(광복절)'],
+    ['2027-09-14', '추석 연휴'],
+    ['2027-09-15', '추석'],
+    ['2027-09-16', '추석 연휴'],
+    ['2027-10-03', '개천절'],
+    ['2027-10-04', '대체공휴일(개천절)'],
+    ['2027-10-09', '한글날'],
+    ['2027-10-11', '대체공휴일(한글날)'],
+    ['2027-12-25', '성탄절'],
+    ['2027-12-27', '대체공휴일(성탄절)']
+  ];
 
   function $(id) { return document.getElementById(id); }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
@@ -81,6 +133,7 @@
   var storedIcsUrl = store.get('icsUrl', '');
   var storedIcsCache = store.get('icsCache', null);
   var storedGpsPlace = store.get('gpsPlace', null);
+  var storedHolidayRemote = store.get('holidayRemote', null);
 
   var ytInitial = (storedYt && typeof storedYt === 'object' && (storedYt.listId || storedYt.videoId)) ? storedYt : Object.assign({}, YT_DEFAULT);
   if (ytInitial.kind === 'playlist' && ytInitial.listId === YT_OLD_DEFAULT_LIST && !ytInitial.raw) ytInitial = Object.assign({}, YT_DEFAULT);
@@ -103,6 +156,9 @@
     icsCache: null,
     icsAt: 0,
     icsStatus: { state: 'idle', message: '' },
+    showHolidays: store.get('showHolidays', true) !== false,
+    holidayRemote: null,
+    holidayStatus: 'idle',
     weather: null,
     weatherAt: 0,
     weatherErr: false
@@ -112,6 +168,13 @@
     state.icsCache = storedIcsCache;
     state.icsAt = +storedIcsCache.fetchedAt || 0;
     state.icsStatus = { state: 'ok', message: '' };
+  }
+  if (storedHolidayRemote && Array.isArray(storedHolidayRemote.events)) {
+    state.holidayRemote = {
+      fetchedAt: +storedHolidayRemote.fetchedAt || 0,
+      events: storedHolidayRemote.events.filter(function (e) { return e && typeof e.dateKey === 'string' && typeof e.title === 'string'; })
+    };
+    state.holidayStatus = 'ok';
   }
 
   // DOM 참조
@@ -130,6 +193,7 @@
     dimRange: $('dimRange'), dimVal: $('dimVal'),
     gpsSwitch: $('gpsSwitch'), btnGpsNow: $('btnGpsNow'), gpsStatus: $('gpsStatus'),
     icsInput: $('icsInput'), btnIcsSave: $('btnIcsSave'), btnIcsSync: $('btnIcsSync'), btnIcsClear: $('btnIcsClear'), icsStatus: $('icsStatus'),
+    setHolidays: $('setHolidays'), holidayStatus: $('holidayStatus'),
     ytInput: $('ytInput'), btnYtSave: $('btnYtSave'), btnYtReset: $('btnYtReset'), ytStatus: $('ytStatus'),
     themeBtns: Array.prototype.slice.call(document.querySelectorAll('.theme-seg button'))
   };
@@ -742,17 +806,53 @@
     return res;
   }
 
+  // 대한민국 공휴일: 내장 목록(2026~2027) + 구글 공휴일 캘린더 보강(앞으로의 연도·임시공휴일)
+  function holidayMap() {
+    var map = Object.create(null);
+    var i;
+    for (i = 0; i < KR_HOLIDAYS.length; i++) map[KR_HOLIDAYS[i][0]] = KR_HOLIDAYS[i][1];
+    var hr = state.holidayRemote;
+    if (hr && Array.isArray(hr.events)) {
+      for (i = 0; i < hr.events.length; i++) {
+        var re = hr.events[i];
+        if (!re || !re.dateKey || !re.title) continue;
+        if (map[re.dateKey]) continue; // 내장 목록에 있는 날짜는 내장 이름을 우선
+        map[re.dateKey] = re.title;
+      }
+    }
+    return map;
+  }
+  // 같은 공휴일을 다르게 부르는 이름을 하나로 맞춰 중복을 걸러 냄 (예: 대체공휴일(설날) ↔ 쉬는 날 설날)
+  function holidayCore(title) {
+    var s = normTitle(title).replace(/\s+/g, '');
+    s = s.replace(/^쉬는날/, '').replace(/^대체공휴일\(?/, '').replace(/\)$/, '');
+    s = s.replace(/^(설날|추석)(전날|다음날)$/, '$1연휴');
+    s = s.replace(/^3[.·]1절$/, '삼일절');
+    s = s.replace(/^(새해첫날|1월1일)$/, '신정');
+    s = s.replace(/^(기독탄신일|크리스마스)$/, '성탄절');
+    s = s.replace(/^(전국동시)?지방선거(일)?$/, '선거일');
+    return s;
+  }
+
   function upcomingEvents(p) {
     p = p || seoulParts();
     var today = partsKey(p);
     var items = [];
     var seen = Object.create(null);
+    var dateCores = Object.create(null);
+    function noteCore(dateKey, title) {
+      var core = holidayCore(title);
+      if (!core) return;
+      if (!dateCores[dateKey]) dateCores[dateKey] = [];
+      dateCores[dateKey].push(core);
+    }
     var i;
     for (i = 0; i < state.manualEvents.length; i++) {
       var ev = state.manualEvents[i];
       if (!ev || !ev.date || !ev.title) continue;
       if (ev.date < today) continue;
       seen[ev.date + '|' + normTitle(ev.title)] = true;
+      noteCore(ev.date, ev.title);
       items.push({
         source: 'manual', id: ev.id, title: ev.title, dateKey: ev.date, timeLabel: null, allDay: true,
         ts: Date.parse(ev.date + 'T00:00:00+09:00')
@@ -766,7 +866,29 @@
         var dk = ce.dateKey + '|' + normTitle(ce.title);
         if (seen[dk]) continue;
         seen[dk] = true;
+        noteCore(ce.dateKey, ce.title);
         items.push({ source: 'ics', id: null, title: ce.title, dateKey: ce.dateKey, timeLabel: ce.timeLabel || null, allDay: !!ce.allDay, ts: ce.ts });
+      }
+    }
+    if (state.showHolidays) {
+      var hmap = holidayMap();
+      var hkeys = Object.keys(hmap).sort();
+      for (i = 0; i < hkeys.length; i++) {
+        var hd = hkeys[i];
+        if (hd < today) continue;
+        if (daysBetweenKeys(today, hd) > ICS_HORIZON_DAYS) continue;
+        var hname = String(hmap[hd] || '').replace(/\s+/g, ' ').trim();
+        if (!hname) continue;
+        var hk = hd + '|' + normTitle(hname);
+        if (seen[hk]) continue;
+        var hc = holidayCore(hname);
+        if (dateCores[hd] && dateCores[hd].indexOf(hc) >= 0) continue; // 개인 일정·캘린더에 이미 같은 공휴일이 있음
+        seen[hk] = true;
+        noteCore(hd, hname);
+        items.push({
+          source: 'holiday', id: null, title: hname, dateKey: hd, timeLabel: null, allDay: true,
+          ts: Date.parse(hd + 'T00:00:00+09:00')
+        });
       }
     }
     items.sort(function (a, b) { return (a.ts - b.ts) || String(a.title).localeCompare(String(b.title), 'ko'); });
@@ -800,6 +922,7 @@
         row.setAttribute('role', 'button');
         row.tabIndex = 0;
         row.dataset.source = it.source;
+        row.dataset.date = it.dateKey;
         if (it.id) row.dataset.id = it.id;
         var chip = document.createElement('span');
         chip.className = 'ev-chip' + (n <= 0 ? ' hot' : '');
@@ -810,6 +933,12 @@
         ttl.title = it.title;
         row.appendChild(chip);
         row.appendChild(ttl);
+        if (it.source === 'holiday') {
+          var bdg = document.createElement('span');
+          bdg.className = 'ev-badge';
+          bdg.textContent = '공휴일';
+          row.appendChild(bdg);
+        }
         if (it.timeLabel) {
           var tm = document.createElement('span');
           tm.className = 'ev-time';
@@ -856,6 +985,10 @@
       var ev = null;
       for (var i = 0; i < state.manualEvents.length; i++) if (state.manualEvents[i].id === row.dataset.id) ev = state.manualEvents[i];
       if (ev) openEventModal(ev);
+    } else if (src === 'holiday') {
+      var htitle = row.querySelector('.ev-title');
+      var hdate = row.dataset.date || '';
+      toast('대한민국 공휴일 · ' + (htitle ? htitle.textContent : '') + (hdate ? ' (' + koreanDateShort(hdate) + ')' : ''));
     } else {
       var title = row.querySelector('.ev-title');
       var time = row.querySelector('.ev-time');
@@ -1016,6 +1149,110 @@
         return false;
       }
     });
+  }
+
+  // ------------------------------------------------------------------
+  // 대한민국 공휴일 (구글 공휴일 캘린더 자동 확인)
+  // ------------------------------------------------------------------
+  var holidayBusy = false;
+  function parseHolidayIcs(text, today) {
+    var unfolded = String(text).replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '');
+    var blocks = unfolded.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g) || [];
+    var out = [];
+    var seen = Object.create(null);
+    for (var bi = 0; bi < blocks.length; bi++) {
+      try {
+        var lines = blocks[bi].split('\n');
+        var dt = '', summary = '', desc = '';
+        for (var li = 0; li < lines.length; li++) {
+          var line = lines[li].replace(/^\s+|\s+$/g, '');
+          var ci = line.indexOf(':');
+          if (ci < 1) continue;
+          var head = line.slice(0, ci);
+          var val = line.slice(ci + 1);
+          var name = head.split(';')[0].toUpperCase().trim();
+          if (name === 'DTSTART') dt = val.trim();
+          else if (name === 'SUMMARY') summary = unescapeIcs(val);
+          else if (name === 'DESCRIPTION') desc = val.trim();
+        }
+        // 구글 '대한민국의 휴일' 캘린더: DESCRIPTION이 '공휴일'인 항목만 공휴일 (기념일은 제외)
+        if (desc !== '공휴일') continue;
+        var m = dt.match(/^(\d{4})(\d{2})(\d{2})$/);
+        if (!m) continue;
+        var key = m[1] + '-' + m[2] + '-' + m[3];
+        if (key < today) continue;
+        if (daysBetweenKeys(today, key) > 730) continue;
+        var title = String(summary || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+        if (!title) continue;
+        var sk = key + '|' + normTitle(title);
+        if (seen[sk]) continue;
+        seen[sk] = true;
+        out.push({ dateKey: key, title: title });
+      } catch (e) { continue; }
+    }
+    out.sort(function (a, b) { return a.dateKey < b.dateKey ? -1 : (a.dateKey > b.dateKey ? 1 : 0); });
+    return out;
+  }
+  function syncHolidays() {
+    if (holidayBusy) return Promise.resolve(false);
+    holidayBusy = true;
+    state.holidayStatus = 'loading';
+    renderHolidayStatus();
+    var cands = icsCandidates(HOLIDAY_ICS_URL);
+    var idx = 0;
+    function tryNext() {
+      if (idx >= cands.length) return Promise.resolve(null);
+      return fetchTextTimeout(cands[idx++].url, 9000).then(function (text) {
+        if (text.indexOf('BEGIN:VCALENDAR') < 0) return tryNext();
+        return text;
+      }).catch(function () { return tryNext(); });
+    }
+    return tryNext().then(function (text) {
+      holidayBusy = false;
+      if (!text) {
+        state.holidayStatus = 'error';
+        renderHolidayStatus();
+        return false;
+      }
+      try {
+        var events = parseHolidayIcs(text, todayKey());
+        state.holidayRemote = { fetchedAt: Date.now(), events: events };
+        if (!store.set('holidayRemote', state.holidayRemote)) {
+          state.holidayRemote = { fetchedAt: Date.now(), events: events.slice(0, 60) };
+          store.set('holidayRemote', state.holidayRemote);
+        }
+        state.holidayStatus = 'ok';
+        renderHolidayStatus();
+        try { renderSchedule(seoulParts(), true); } catch (e3) {}
+        return true;
+      } catch (e) {
+        state.holidayStatus = 'error';
+        renderHolidayStatus();
+        return false;
+      }
+    });
+  }
+  function renderHolidayStatus() {
+    var s = el.holidayStatus;
+    if (!s) return;
+    s.className = 'status-line';
+    if (!state.showHolidays) {
+      s.textContent = '공휴일 표시가 꺼져 있어요. 켜면 다가오는 일정에 공휴일이 함께 보여요.';
+      return;
+    }
+    var base = '✓ 2026~2027 대한민국 공휴일 ' + KR_HOLIDAYS.length + '일 내장';
+    if (state.holidayStatus === 'loading') {
+      s.textContent = base + ' · 구글 공휴일 캘린더 확인 중…';
+      s.classList.add('busy');
+    } else if (state.holidayStatus === 'ok' && state.holidayRemote) {
+      var cnt = state.holidayRemote.events ? state.holidayRemote.events.length : 0;
+      s.textContent = base + ' · 구글 공휴일 캘린더 확인됨(공휴일 ' + cnt + '개' + (state.holidayRemote.fetchedAt ? ' · ' + fmtHM(state.holidayRemote.fetchedAt) : '') + ')';
+      s.classList.add('ok');
+    } else if (state.holidayStatus === 'error') {
+      s.textContent = base + ' · 구글 공휴일 캘린더는 불러오지 못해 내장 목록만 표시해요';
+    } else {
+      s.textContent = base;
+    }
   }
 
   // ------------------------------------------------------------------
@@ -1480,10 +1717,12 @@
     el.dimRange.value = String(state.brightness);
     el.dimVal.textContent = state.brightness + '%';
     el.icsInput.value = state.icsUrl || '';
+    el.setHolidays.checked = state.showHolidays;
     el.ytInput.value = (state.yt && state.yt.raw) ? state.yt.raw : '';
     gpsNote = null;
     renderGpsUi();
     renderIcsStatus();
+    renderHolidayStatus();
     renderYtSettingsStatus();
     openModal(el.settingsModal);
   }
@@ -1497,6 +1736,14 @@
   el.setSecs.addEventListener('change', function () {
     state.showSecs = el.setSecs.checked; store.set('secs', state.showSecs);
     lastSecStamp = null; tick();
+  });
+  el.setHolidays.addEventListener('change', function () {
+    state.showHolidays = el.setHolidays.checked;
+    store.set('showHolidays', state.showHolidays);
+    renderHolidayStatus();
+    renderSchedule(seoulParts(), true);
+    toast(state.showHolidays ? '대한민국 공휴일을 표시해요' : '공휴일 표시를 껐어요');
+    if (state.showHolidays && (!state.holidayRemote || Date.now() - (state.holidayRemote.fetchedAt || 0) > HOLIDAY_REFRESH_MS)) syncHolidays();
   });
   function onHourChange(which) {
     var ds = parseInt(el.dayStartSel.value, 10);
@@ -1609,11 +1856,13 @@
       if (state.wakePref && !wakeLock) { wakeLastTry = 0; requestWake(); }
       if (Date.now() - state.weatherAt > WEATHER_REFRESH_MS) refreshWeather(false);
       if (state.icsUrl && Date.now() - state.icsAt > 30 * 60 * 1000) syncIcs('auto');
+      if (state.showHolidays && Date.now() - ((state.holidayRemote && state.holidayRemote.fetchedAt) || 0) > HOLIDAY_REFRESH_MS) syncHolidays();
     }
   });
   window.addEventListener('online', function () {
     if (Date.now() - state.weatherAt > WEATHER_REFRESH_MS) refreshWeather(false);
     if (state.icsUrl && Date.now() - state.icsAt > 30 * 60 * 1000) syncIcs('auto');
+    if (state.showHolidays && Date.now() - ((state.holidayRemote && state.holidayRemote.fetchedAt) || 0) > HOLIDAY_REFRESH_MS) syncHolidays();
   });
 
   function initWeather() {
@@ -1649,6 +1898,17 @@
     }
   }
 
+  function initHolidays() {
+    renderHolidayStatus();
+    if (!state.showHolidays) return;
+    if (!state.holidayRemote || Date.now() - (state.holidayRemote.fetchedAt || 0) > HOLIDAY_REFRESH_MS) {
+      setTimeout(function () { syncHolidays(); }, 3000);
+    }
+    setInterval(function () {
+      if (document.visibilityState === 'visible' && state.showHolidays && Date.now() - ((state.holidayRemote && state.holidayRemote.fetchedAt) || 0) > HOLIDAY_REFRESH_MS) syncHolidays();
+    }, 60 * 1000);
+  }
+
   function initSw() {
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       window.addEventListener('load', function () {
@@ -1668,6 +1928,7 @@
 
     initWeather();
     initIcs();
+    initHolidays();
 
     updateNavButtons();
     updateWakeUi('off');
