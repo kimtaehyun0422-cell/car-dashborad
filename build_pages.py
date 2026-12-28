@@ -450,6 +450,33 @@ html[data-theme="light"] .act.is-map:active { background: #EEF5F0; }
 @media (min-width: 680px) and (orientation: landscape) and (max-height: 345px) {
   .panel.clockcard, .panel.speed { padding: 5px 8px; border-radius: 12px; }
 }
+
+/* ---------- v12: 상단 차량명(.brand) 글자 확대 — "너무 크게는 말고" 약 1.25배 ----------
+   - 914×411 실기(가로·높이 ≤500px): 11.5px → 14.5px (1.26배)
+   - 기본(데스크톱·세로): 13px → 15px / 좁은 세로(≤480px): 12.5px → 14px / 초소형(≤345px): 10.5px → 12.5px
+   - 굵기는 600 그대로 두고, 색만 --quiet 보다 한 단계 밝게 해 또렷하게(과하게 굵거나 튀지 않게).
+   - 한 줄 고정: 아주 긴 차량명도 줄바꿈 없이 말줄임(…)으로 잘려 오른쪽 테마 버튼과 겹치지 않는다. */
+.brand {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  line-height: 1.25;
+  color: #A6B0BF;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-theme="light"] .brand { color: #4D5662; }
+@media (max-width: 480px) {
+  .brand { font-size: 14px; }
+}
+@media (min-width: 680px) and (orientation: landscape) and (max-height: 500px) {
+  .brand { font-size: 14.5px; }
+}
+@media (min-width: 680px) and (orientation: landscape) and (max-height: 345px) {
+  .brand { font-size: 12.5px; }
+}
 """
 
 SETUP_JS = r"""
@@ -1217,7 +1244,7 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" widt
 """
 
 SW_JS = r"""/* 차량 대시보드 서비스 워커 — 네트워크 우선, 오프라인일 때만 캐시 */
-const CACHE = 'car-dashboard-v11';
+const CACHE = 'car-dashboard-v12';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 /* GitHub Pages 는 cache-control: max-age=600 이라 일반 fetch 는 최대 10분 묵은 HTML 을 준다.
