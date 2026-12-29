@@ -380,6 +380,18 @@ body::before {
 .speed-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
 .speed.live .speed-dot { background: var(--accent); }
 .speed.live .speed-tag { color: var(--text); }
+/* v15: 속도계 1줄 진단 텍스트(#speedDiag) — 카드 높이를 키우지 않고 같은 줄 오른쪽에 아주 작고 흐리게.
+   수신 전 대기 · gps/calc ±정확도m raw:속도 · 정확도 컷 · 오류 코드 · 15초 끊김을 사진 한 장으로 확인한다. */
+.speed-diag {
+  align-self: center; flex: 0 1 auto; min-width: 0;
+  font-size: 10.5px; font-weight: 500; letter-spacing: 0; line-height: 1.1;
+  color: var(--quiet); opacity: .65;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 680px) and (orientation: landscape) and (max-height: 430px) {
+  .speed-diag { font-size: 10px; }
+}
 
 /* ---------- pages: schedule / parking save / modal ---------- */
 .sched-block { display: block; cursor: pointer; }
@@ -700,6 +712,7 @@ html[data-theme="light"] .brand { color: #4D5662; }
       <section class="panel speed" id="speedBox" aria-label="GPS 속도계">
         <span class="speed-val"><span class="speed-num" id="speedNum">--</span><span class="speed-unit">km/h</span></span>
         <span class="speed-tag"><span class="speed-dot" aria-hidden="true"></span>GPS</span>
+        <span class="speed-diag" id="speedDiag">v15 · 대기</span>
       </section>
     </section>
 
@@ -1706,6 +1719,76 @@ html[data-theme="light"] .brand { color: #4D5662; }
   var SPEED_JERK_CALC = 18;        /* 좌표 계산 경로 비현실적 가감속 한계(km/h/s) */
   var SPEED_MIN_KMH = 4;           /* 저속 노이즈 컷: 4km/h 미만은 0 */
 
+  /* v15: #speedDiag 1줄 진단 상태 — 기기 GPS 수신 문제를 사진 한 장으로 판별하기 위한 표시 전용(필터 로직 무변경) */
+  var speedDiagEl = document.getElementById('speedDiag');
+  var speedDiagMode = 'wait';      /* wait | ok | cut | err | stale */
+  var speedDiagSrc = '';           /* ok: 'gps' | 'calc' */
+  var speedDiagAcc = null;         /* ok/cut: 받은 위치 정확도(m) */
+  var speedDiagRaw = null;         /* ok: 기기 c.speed×3.6(km/h), null 이면 raw:- */
+  var speedDiagCutHasSpeed = false;/* cut: c.speed 제공 여부 → s:있음 / s:- */
+  var speedDiagErrCode = null;     /* err: 1 권한 / 2 불가 / 3 시간초과 */
+  var speedDiagStartAt = 0;        /* watchPosition 시작(화면 복귀) 시각 — 성공 전 오류 경과초 기준 */
+  var speedDiagLastOkAt = 0;       /* 마지막 유효 수신 시각 */
+  var speedDiagLastAnyAt = 0;      /* 마지막 위치 수신 시각(정확도 컷 포함) */
+  var speedDiagStaleAt = 0;        /* 끊김 경과 기준 시각 */
+
+  function speedDiagElapsed(base) {
+    if (!base) return 0;
+    return Math.max(0, Math.round((Date.now() - base) / 1000));
+  }
+  function renderSpeedDiag() {
+    if (!speedDiagEl) return;
+    var txt;
+    if (speedDiagMode === 'ok') {
+      var rawTxt = (speedDiagRaw === null) ? 'raw:-' : ('raw:' + speedDiagRaw.toFixed(1));
+      txt = 'v15 · ' + (speedDiagSrc || 'gps') + ' ±' + Math.round(speedDiagAcc) + 'm ' + rawTxt;
+    } else if (speedDiagMode === 'cut') {
+      txt = 'v15 · 컷 ±' + Math.round(speedDiagAcc) + 'm s:' + (speedDiagCutHasSpeed ? '있음' : '-');
+    } else if (speedDiagMode === 'err') {
+      var nm = (speedDiagErrCode === 1) ? 'err1(권한)' : (speedDiagErrCode === 2) ? 'err2(불가)' :
+               (speedDiagErrCode === 3) ? 'err3(시간초과)' : ('err' + speedDiagErrCode);
+      txt = 'v15 · ' + nm + ' ' + speedDiagElapsed(speedDiagLastOkAt || speedDiagStartAt) + 's';
+    } else if (speedDiagMode === 'stale') {
+      txt = 'v15 · 끊김 ' + speedDiagElapsed(speedDiagStaleAt) + 's';
+    } else {
+      txt = 'v15 · 대기';
+    }
+    speedDiagEl.textContent = txt;
+  }
+  function resetSpeedDiag() {
+    speedDiagMode = 'wait';
+    speedDiagSrc = '';
+    speedDiagAcc = null;
+    speedDiagRaw = null;
+    speedDiagCutHasSpeed = false;
+    speedDiagErrCode = null;
+    speedDiagLastOkAt = 0;
+    speedDiagLastAnyAt = 0;
+    speedDiagStaleAt = 0;
+    renderSpeedDiag();
+  }
+  /* 1초 타이머: 오류·끊김 상태의 경과초를 갱신하고, 유효 수신 15초 무소식이면 끊김으로 바꾼다 */
+  function tickSpeedDiag() {
+    var now = Date.now();
+    if (speedDiagMode === 'err') {
+      renderSpeedDiag();
+    } else if (speedDiagMode === 'ok') {
+      if (speedDiagLastOkAt && (now - speedDiagLastOkAt) >= SPEED_STALE_MS) {
+        speedDiagMode = 'stale';
+        speedDiagStaleAt = speedDiagLastOkAt;
+        renderSpeedDiag();
+      }
+    } else if (speedDiagMode === 'cut') {
+      if (speedDiagLastAnyAt && (now - speedDiagLastAnyAt) >= SPEED_STALE_MS) {
+        speedDiagMode = 'stale';
+        speedDiagStaleAt = speedDiagLastAnyAt;
+        renderSpeedDiag();
+      }
+    } else if (speedDiagMode === 'stale') {
+      renderSpeedDiag();
+    }
+  }
+
   function setSpeed(v, src) {
     speedShown = v;
     if (v === null) speedSrc = '';
@@ -1717,7 +1800,7 @@ html[data-theme="light"] .brand { color: #4D5662; }
       /* 디버그·확인용 내부 상태(화면 UI 는 '62 km/h · GPS' 그대로) — title 에 acc·src 만 */
       var state = (v === null) ? 'waiting' : ((v === 0 ? 'stopped' : 'moving') + ':' + (speedSrc || 'gps'));
       var accTxt = (v !== null && speedAcc !== null && isFinite(speedAcc)) ? (' · ±' + Math.round(speedAcc) + 'm') : '';
-      speedBox.setAttribute('title', 'GPS 속도계 v14 · ' + state + accTxt);
+      speedBox.setAttribute('title', 'GPS 속도계 v15 · ' + state + accTxt);
       speedBox.setAttribute('data-source', v === null ? '' : (speedSrc || ''));
     }
   }
@@ -1804,12 +1887,26 @@ html[data-theme="light"] .brand { color: #4D5662; }
     var raw = c.speed;
     var rawNum = (raw === null || raw === undefined || raw === '') ? NaN : Number(raw);
     var hasGpsSpeed = isFinite(rawNum) && rawNum >= 0;
+    var diagNow = Date.now();
+    speedDiagLastAnyAt = diagNow;
 
     /* 정확도 필터: 기기 speed 가 있으면 80m, 좌표 계산만 쓸 때는 60m */
     if (acc > (hasGpsSpeed ? SPEED_ACC_WITH_SPEED : SPEED_ACC_CALC)) {
+      /* v15 진단: 컷으로 버려진 실제 acc 와 speed 유무(s:있음/-) 표시 — 필터 동작은 v14 그대로 */
+      speedDiagMode = 'cut';
+      speedDiagAcc = acc;
+      speedDiagCutHasSpeed = hasGpsSpeed;
+      renderSpeedDiag();
       if (speedShown === null) setSpeed(null);
       return;
     }
+    /* v15 진단: 정상 수신 — 출처(gps/calc)·정확도·raw speed(km/h, 없으면 raw:-) */
+    speedDiagMode = 'ok';
+    speedDiagSrc = hasGpsSpeed ? 'gps' : 'calc';
+    speedDiagAcc = acc;
+    speedDiagRaw = hasGpsSpeed ? (rawNum * 3.6) : null;
+    speedDiagLastOkAt = diagNow;
+    renderSpeedDiag();
     var lat = Number(c.latitude), lng = Number(c.longitude);
     var ts = Number(pos.timestamp);
     if (!isFinite(ts)) ts = Date.now();
@@ -1857,6 +1954,10 @@ html[data-theme="light"] .brand { color: #4D5662; }
     if (gateSpeedJump(calc, dt, SPEED_JERK_CALC, 'calc')) anchorPos = cur;
   }
   function onSpeedErr(err) {
+    /* v15 진단: 오류 코드(1 권한 / 2 불가 / 3 시간초과) + 마지막 성공 후 경과초 표시 */
+    speedDiagMode = 'err';
+    speedDiagErrCode = (err && err.code !== undefined && err.code !== null) ? err.code : 0;
+    renderSpeedDiag();
     /* v14: PERMISSION_DENIED(code 1)일 때만 즉시 -- 로 초기화.
        TIMEOUT(3)·POSITION_UNAVAILABLE(2) 같은 일시 오류는 무시하고 이전 표시를 유지한다
        (진짜 끊김은 15초 stale 타이머가 -- 로 바꾼다). */
@@ -1873,6 +1974,7 @@ html[data-theme="light"] .brand { color: #4D5662; }
         speedLastValidAt = 0;
         setSpeed(null);   /* 15초 이상 유효 GPS 없음 — 묵은 숫자 대신 -- */
       }
+      tickSpeedDiag();   /* v15: 오류·끊김 경과초 갱신 */
     }, 1000);
   }
   function stopSpeedStaleTimer() {
@@ -1885,6 +1987,9 @@ html[data-theme="light"] .brand { color: #4D5662; }
       speedWatchId = navigator.geolocation.watchPosition(onSpeedPos, onSpeedErr, {
         enableHighAccuracy: true, maximumAge: 0, timeout: 10000   /* 묵은 캐시 좌표 차단 */
       });
+      speedDiagStartAt = Date.now();
+      speedDiagMode = 'wait';
+      renderSpeedDiag();
       startSpeedStaleTimer();
     } catch (e) {
       speedWatchId = null;
@@ -1900,6 +2005,7 @@ html[data-theme="light"] .brand { color: #4D5662; }
     stopSpeedStaleTimer();
   }
   setSpeed(null);
+  resetSpeedDiag();
   if (document.hidden) {
     stopSpeedWatch();
   } else {
@@ -1910,6 +2016,7 @@ html[data-theme="light"] .brand { color: #4D5662; }
       stopSpeedWatch();
       resetSpeedState();
       setSpeed(null);   /* 다시 볼 때 묵은 속도가 남지 않게 -- 로 */
+      resetSpeedDiag();
     } else {
       speedLastValidAt = 0;
       startSpeedWatch();
