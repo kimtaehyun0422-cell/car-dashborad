@@ -821,10 +821,17 @@ PAGES_JS = r"""
   var spdPending = null;   /* {dir} 1회성 급점프 후보 — 같은 방향 2회 연속이면 채택 */
   var speedLastValidAt = 0;   /* 마지막 유효 GPS 수신(벽시계 ms) — 15초 끊김 판정 */
   var speedStaleTimer = null;
-  var SPEED_ACC_WITH_SPEED = 80;   /* 기기 speed 동반 시 허용 정확도(m) */
-  var SPEED_ACC_CALC = 60;         /* 좌표 계산으로만 구할 때 허용 정확도(m) */
+  var SPEED_ACC_WITH_SPEED = 120;  /* 기기 speed 동반 시 허용 정확도(m) — v16: 80→120 */
+  var SPEED_ACC_CALC = 150;        /* 좌표 계산으로만 구할 때 허용 정확도(m) — v16: 60→150 */
   var SPEED_STALE_MS = 15000;      /* 15초 이상 유효 GPS 없으면 -- 로 */
-  var SPEED_STOP_HOLD = 3.5;       /* 오차 반경 안 정지가 이 시간 넘으면 진짜 정차로 보고 0 */
+  var SPEED_STOP_HOLD = 3.5;       /* 정밀 구간(acc<=60): 오차 반경 안 정지가 이 시간 넘으면 진짜 정차로 보고 0 */
+  /* v16: 저정밀 구간(60 < acc <= 150, 예: ±78m·c.speed 없음) 전용 누적 이동창.
+     1초 차이 계산은 오차로 속도가 튀므로 앵커를 더 오래 유지하고, 문턱을 넘었을 때 누적 시간 dt 로 계산한다. */
+  var SPEED_LOW_ACC = 60;          /* 이 정확도 초과(계산 경로)는 저정밀 구간 */
+  var SPEED_LOW_JITTER_MIN = 25;   /* 저정밀 지터 문턱 최소(m) */
+  var SPEED_LOW_JITTER_MAX = 55;   /* 저정밀 지터 문턱 최대(m) — acc 100m 이상은 55m 고정 */
+  var SPEED_LOW_STOP_HOLD = 8.0;   /* 저정밀 구간 정차 판정 유지 시간(s) */
+  var SPEED_LOW_MAX_DT = 16;       /* 저정밀 앵커 최대 유지(s) — 43m/16s ≈ 10km/h 저속까지 누적 */
   var SPEED_MAX_KMH = 160;         /* 시내·고속 비현실적 스파이크 상한 */
   var SPEED_JERK_GPS = 20;         /* 기기 speed 경로 비현실적 가감속 한계(km/h/s) */
   var SPEED_JERK_CALC = 18;        /* 좌표 계산 경로 비현실적 가감속 한계(km/h/s) */
@@ -852,17 +859,17 @@ PAGES_JS = r"""
     var txt;
     if (speedDiagMode === 'ok') {
       var rawTxt = (speedDiagRaw === null) ? 'raw:-' : ('raw:' + speedDiagRaw.toFixed(1));
-      txt = 'v15 · ' + (speedDiagSrc || 'gps') + ' ±' + Math.round(speedDiagAcc) + 'm ' + rawTxt;
+      txt = 'v16 · ' + (speedDiagSrc || 'gps') + ' ±' + Math.round(speedDiagAcc) + 'm ' + rawTxt;
     } else if (speedDiagMode === 'cut') {
-      txt = 'v15 · 컷 ±' + Math.round(speedDiagAcc) + 'm s:' + (speedDiagCutHasSpeed ? '있음' : '-');
+      txt = 'v16 · 컷 ±' + Math.round(speedDiagAcc) + 'm s:' + (speedDiagCutHasSpeed ? '있음' : '-');
     } else if (speedDiagMode === 'err') {
       var nm = (speedDiagErrCode === 1) ? 'err1(권한)' : (speedDiagErrCode === 2) ? 'err2(불가)' :
                (speedDiagErrCode === 3) ? 'err3(시간초과)' : ('err' + speedDiagErrCode);
-      txt = 'v15 · ' + nm + ' ' + speedDiagElapsed(speedDiagLastOkAt || speedDiagStartAt) + 's';
+      txt = 'v16 · ' + nm + ' ' + speedDiagElapsed(speedDiagLastOkAt || speedDiagStartAt) + 's';
     } else if (speedDiagMode === 'stale') {
-      txt = 'v15 · 끊김 ' + speedDiagElapsed(speedDiagStaleAt) + 's';
+      txt = 'v16 · 끊김 ' + speedDiagElapsed(speedDiagStaleAt) + 's';
     } else {
-      txt = 'v15 · 대기';
+      txt = 'v16 · 대기';
     }
     speedDiagEl.textContent = txt;
   }
@@ -911,7 +918,7 @@ PAGES_JS = r"""
       /* 디버그·확인용 내부 상태(화면 UI 는 '62 km/h · GPS' 그대로) — title 에 acc·src 만 */
       var state = (v === null) ? 'waiting' : ((v === 0 ? 'stopped' : 'moving') + ':' + (speedSrc || 'gps'));
       var accTxt = (v !== null && speedAcc !== null && isFinite(speedAcc)) ? (' · ±' + Math.round(speedAcc) + 'm') : '';
-      speedBox.setAttribute('title', 'GPS 속도계 v15 · ' + state + accTxt);
+      speedBox.setAttribute('title', 'GPS 속도계 v16 · ' + state + accTxt);
       speedBox.setAttribute('data-source', v === null ? '' : (speedSrc || ''));
     }
   }
@@ -940,7 +947,7 @@ PAGES_JS = r"""
     return (n % 2) ? a[(n - 1) / 2] : ((a[n / 2 - 1] + a[n / 2]) / 2);
   }
   /* 채택된 원시 속도(km/h)를 3점 중앙값 + EMA 로 다듬어 표시 */
-  function acceptSpeed(kmh, src) {
+  function acceptSpeed(kmh, src, lowAcc) {
     if (kmh < SPEED_MIN_KMH) kmh = 0;
     spdLastRaw = kmh;
     spdSamples.push(kmh);
@@ -953,6 +960,7 @@ PAGES_JS = r"""
     else if (med === 0 && (spdZeroStreak >= 2 || prev < 12)) out = 0;   /* 정차: 0 이 연속 2회이거나 이미 저속이면 즉시 0 스냅 */
     else if (Math.abs(med - prev) >= 25) out = med;                     /* 확인된 큰 변화는 지연 없이 따라감 */
     else if (spdSamples.length === 3 && spdSamples[0] === spdSamples[1] && spdSamples[1] === spdSamples[2]) out = med;   /* 3개 모두 같은 안정 구간은 지연 없이 */
+    else if (lowAcc) out = prev * 0.5 + med * 0.5;                      /* v16 저정밀 계산값: 더 부드러운 EMA */
     else out = prev * 0.35 + med * 0.65;                                /* EMA */
     out = Math.round(out);
     if (out < SPEED_MIN_KMH) out = 0;
@@ -968,17 +976,17 @@ PAGES_JS = r"""
   }
   /* 비현실적 급점프 판정: 1회성 스파이크는 버리고(이전 표시 유지),
      같은 방향으로 2회 연속 유지되면 진짜 급가속·급감속으로 보고 즉시 따라간다. */
-  function gateSpeedJump(kmh, dt, jerkLimit, src) {
+  function gateSpeedJump(kmh, dt, jerkLimit, src, lowAcc) {
     if (speedShown === null || spdLastRaw === null) {
       spdPending = null;
-      acceptSpeed(kmh, src);
+      acceptSpeed(kmh, src, lowAcc);
       return true;
     }
     if (!(dt > 0)) dt = 1;
     var jump = Math.abs(kmh - spdLastRaw) / dt;
     if (jump <= jerkLimit) {
       spdPending = null;
-      acceptSpeed(kmh, src);
+      acceptSpeed(kmh, src, lowAcc);
       return true;
     }
     var dir = (kmh >= spdLastRaw) ? 1 : -1;
@@ -1001,9 +1009,9 @@ PAGES_JS = r"""
     var diagNow = Date.now();
     speedDiagLastAnyAt = diagNow;
 
-    /* 정확도 필터: 기기 speed 가 있으면 80m, 좌표 계산만 쓸 때는 60m */
+    /* 정확도 필터(v16): 기기 speed 가 있으면 120m, 좌표 계산만 쓸 때는 150m */
     if (acc > (hasGpsSpeed ? SPEED_ACC_WITH_SPEED : SPEED_ACC_CALC)) {
-      /* v15 진단: 컷으로 버려진 실제 acc 와 speed 유무(s:있음/-) 표시 — 필터 동작은 v14 그대로 */
+      /* v16 진단: 컷으로 버려진 실제 acc 와 speed 유무(s:있음/-) 표시 */
       speedDiagMode = 'cut';
       speedDiagAcc = acc;
       speedDiagCutHasSpeed = hasGpsSpeed;
@@ -1011,9 +1019,10 @@ PAGES_JS = r"""
       if (speedShown === null) setSpeed(null);
       return;
     }
-    /* v15 진단: 정상 수신 — 출처(gps/calc)·정확도·raw speed(km/h, 없으면 raw:-) */
+    /* v16 진단: 정상 수신 — 출처(gps/calc/저정밀)·정확도·raw speed(km/h, 없으면 raw:-) */
+    var lowAcc = !hasGpsSpeed && acc > SPEED_LOW_ACC;
     speedDiagMode = 'ok';
-    speedDiagSrc = hasGpsSpeed ? 'gps' : 'calc';
+    speedDiagSrc = hasGpsSpeed ? 'gps' : (lowAcc ? '저정밀' : 'calc');
     speedDiagAcc = acc;
     speedDiagRaw = hasGpsSpeed ? (rawNum * 3.6) : null;
     speedDiagLastOkAt = diagNow;
@@ -1047,22 +1056,33 @@ PAGES_JS = r"""
     var dist = haversineM(anchorPos.lat, anchorPos.lng, cur.lat, cur.lng);
     var prevAcc = Number(anchorPos.acc);
     var maxAcc = Math.max(acc, isFinite(prevAcc) ? prevAcc : acc);
-    var jitterFloor = Math.max(8, maxAcc * 0.65);
-    /* 정차(또는 첫 수신) 상태에서는 정확도 반지름(maxAcc)을 넘어야 출발로 인정 — 정차 중 지터(±acc)를 속도로 오인하지 않게 */
-    if (speedShown === null || spdLastRaw === 0) jitterFloor = Math.max(jitterFloor, maxAcc);
+    /* v16: 앵커 또는 현재가 저정밀(60m 초과)이면 저정밀 전용 누적창 — 문턱·정차 유지·최대 dt 를 따로 쓴다 */
+    var lowBand = lowAcc || maxAcc > SPEED_LOW_ACC;
+    var jitterFloor, stopHold, maxDt;
+    if (lowBand) {
+      jitterFloor = Math.max(SPEED_LOW_JITTER_MIN, Math.min(maxAcc * 0.55, SPEED_LOW_JITTER_MAX));
+      stopHold = SPEED_LOW_STOP_HOLD;
+      maxDt = SPEED_LOW_MAX_DT;
+    } else {
+      jitterFloor = Math.max(8, maxAcc * 0.65);
+      /* 정차(또는 첫 수신) 상태에서는 정확도 반지름(maxAcc)을 넘어야 출발로 인정 — 정차 중 지터(±acc)를 속도로 오인하지 않게 */
+      if (speedShown === null || spdLastRaw === 0) jitterFloor = Math.max(jitterFloor, maxAcc);
+      stopHold = SPEED_STOP_HOLD;
+      maxDt = 10.0;
+    }
     if (dist < jitterFloor) {
-      if (dt < SPEED_STOP_HOLD) return;   /* 아직 이동 누적 중 — 기준점과 이전 표시값 유지(0으로 깎지 않음) */
-      anchorPos = cur;                    /* 3.5초 넘게 오차 반경 안: 진짜 정차 — 기준점을 현재 위치로 */
+      if (dt < stopHold) return;      /* 아직 이동 누적 중 — 기준점과 이전 표시값 유지(0으로 깎지 않음) */
+      anchorPos = cur;                /* stopHold 넘게 오차 반경 안: 진짜 정차 — 기준점을 현재 위치로 */
       spdLastTs = cur.ts;
-      gateSpeedJump(0, dt, SPEED_JERK_CALC, 'calc');
+      gateSpeedJump(0, dt, SPEED_JERK_CALC, 'calc', lowBand);
       return;
     }
-    if (dt > 10.0) { anchorPos = cur; return; }     /* 오래된 기준점은 교체(예: 긴 터널 뒤 첫 수신) */
+    if (dt > maxDt) { anchorPos = cur; return; }    /* 오래된 기준점은 교체(예: 긴 터널 뒤 첫 수신) */
     var calc = dist / dt * 3.6;
     if (calc > SPEED_MAX_KMH) return;               /* 비현실적 스파이크 버림: 기준점·이전 값 유지 */
     spdLastTs = cur.ts;
     /* 채택(또는 2회 확인 스냅)된 표본만 기준점을 전진 — 1회성 스파이크로 기준점이 튀지 않게 */
-    if (gateSpeedJump(calc, dt, SPEED_JERK_CALC, 'calc')) anchorPos = cur;
+    if (gateSpeedJump(calc, dt, SPEED_JERK_CALC, 'calc', lowBand)) anchorPos = cur;
   }
   function onSpeedErr(err) {
     /* v15 진단: 오류 코드(1 권한 / 2 불가 / 3 시간초과) + 마지막 성공 후 경과초 표시 */
@@ -1373,7 +1393,7 @@ def build_html() -> str:
       <section class="panel speed" id="speedBox" aria-label="GPS 속도계">
         <span class="speed-val"><span class="speed-num" id="speedNum">--</span><span class="speed-unit">km/h</span></span>
         <span class="speed-tag"><span class="speed-dot" aria-hidden="true"></span>GPS</span>
-        <span class="speed-diag" id="speedDiag">v15 · 대기</span>
+        <span class="speed-diag" id="speedDiag">v16 · 대기</span>
       </section>
     </section>
 
@@ -1477,7 +1497,7 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" widt
 """
 
 SW_JS = r"""/* 차량 대시보드 서비스 워커 — 네트워크 우선, 오프라인일 때만 캐시 */
-const CACHE = 'car-dashboard-v15';
+const CACHE = 'car-dashboard-v16';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 /* GitHub Pages 는 cache-control: max-age=600 이라 일반 fetch 는 최대 10분 묵은 HTML 을 준다.
