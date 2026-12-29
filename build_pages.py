@@ -800,7 +800,23 @@ PAGES_JS = r"""
   var speedWatchId = null;
   var speedShown = null;   /* 현재 화면에 보이는 값(정수 km/h) 또는 null(--) */
   var speedSrc = '';       /* 마지막 수신 출처: 'gps'(기기 제공 speed) | 'calc'(좌표 거리/시간 계산) | '' */
-  var prevPos = null;      /* 직전 GPS 좌표 {lat, lng, ts} — speed 미제공 시 거리/시간 계산용 */
+  var speedAcc = null;     /* 마지막 채택된 위치 정확도(m) — title 디버그용 */
+  var prevPos = null;      /* 직전 유효 GPS 좌표 {lat, lng, ts, acc} — speed 미제공 시 거리/시간 계산용 */
+  var spdLastRaw = null;   /* 마지막으로 채택한 원시 속도(km/h) — 비현실적 급점프 판정 기준 */
+  var spdLastTs = null;    /* 마지막 채택 GPS 시각(ms) — gps 경로 dt 계산용 */
+  var spdSamples = [];     /* 최근 3개 유효 샘플 — 3점 중앙값으로 1회성 스파이크 제거 */
+  var spdZeroStreak = 0;   /* 중앙값 0 연속 횟수 — 정차 스냅 판정 */
+  var spdPending = null;   /* {dir} 1회성 급점프 후보 — 같은 방향 2회 연속이면 채택 */
+  var speedLastValidAt = 0;   /* 마지막 유효 GPS 수신(벽시계 ms) — 12초 끊김 판정 */
+  var speedStaleTimer = null;
+  var SPEED_ACC_WITH_SPEED = 50;   /* 기기 speed 동반 시 허용 정확도(m) */
+  var SPEED_ACC_CALC = 35;         /* 좌표 계산으로만 구할 때 허용 정확도(m) */
+  var SPEED_STALE_MS = 12000;      /* 12초 이상 유효 GPS 없으면 -- 로 */
+  var SPEED_MAX_KMH = 160;         /* 시내·고속 비현실적 스파이크 상한 */
+  var SPEED_JERK_GPS = 20;         /* 기기 speed 경로 비현실적 가감속 한계(km/h/s) */
+  var SPEED_JERK_CALC = 18;        /* 좌표 계산 경로 비현실적 가감속 한계(km/h/s) */
+  var SPEED_MIN_KMH = 4;           /* 저속 노이즈 컷: 4km/h 미만은 0 */
+
   function setSpeed(v, src) {
     speedShown = v;
     if (v === null) speedSrc = '';
@@ -809,11 +825,21 @@ PAGES_JS = r"""
     if (speedBox) {
       /* 위치 수신 성공(정차 0 포함) = 초록 점(.live), 첫 수신 전·권한 오류 = 회색 점 */
       speedBox.classList.toggle('live', v !== null);
-      /* 디버그·확인용 내부 상태(화면 UI 는 '62 km/h · GPS' 그대로) */
+      /* 디버그·확인용 내부 상태(화면 UI 는 '62 km/h · GPS' 그대로) — title 에 acc·src 만 */
       var state = (v === null) ? 'waiting' : ((v === 0 ? 'stopped' : 'moving') + ':' + (speedSrc || 'gps'));
-      speedBox.setAttribute('title', 'GPS 속도계 · ' + state);
+      var accTxt = (v !== null && speedAcc !== null && isFinite(speedAcc)) ? (' · ±' + Math.round(speedAcc) + 'm') : '';
+      speedBox.setAttribute('title', 'GPS 속도계 · ' + state + accTxt);
       speedBox.setAttribute('data-source', v === null ? '' : (speedSrc || ''));
     }
+  }
+  function resetSpeedState() {
+    prevPos = null;
+    spdLastRaw = null;
+    spdLastTs = null;
+    spdSamples = [];
+    spdZeroStreak = 0;
+    spdPending = null;
+    speedAcc = null;
   }
   function toRad(deg) { return deg * Math.PI / 180; }
   function haversineM(lat1, lng1, lat2, lng2) {
@@ -824,60 +850,144 @@ PAGES_JS = r"""
             Math.sin(dLng / 2) * Math.sin(dLng / 2);
     return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
+  function medianOf(arr) {
+    var a = arr.slice().sort(function (x, y) { return x - y; });
+    var n = a.length;
+    if (!n) return 0;
+    return (n % 2) ? a[(n - 1) / 2] : ((a[n / 2 - 1] + a[n / 2]) / 2);
+  }
+  /* 채택된 원시 속도(km/h)를 3점 중앙값 + EMA 로 다듬어 표시 */
+  function acceptSpeed(kmh, src) {
+    if (kmh < SPEED_MIN_KMH) kmh = 0;
+    spdLastRaw = kmh;
+    spdSamples.push(kmh);
+    if (spdSamples.length > 3) spdSamples.shift();
+    var med = medianOf(spdSamples);
+    if (med === 0) spdZeroStreak += 1; else spdZeroStreak = 0;
+    var prev = speedShown;
+    var out;
+    if (prev === null) out = med;
+    else if (med === 0 && (spdZeroStreak >= 2 || prev < 12)) out = 0;   /* 정차: 0 이 연속 2회이거나 이미 저속이면 즉시 0 스냅 */
+    else if (Math.abs(med - prev) >= 25) out = med;                     /* 확인된 큰 변화는 지연 없이 따라감 */
+    else if (spdSamples.length === 3 && spdSamples[0] === spdSamples[1] && spdSamples[1] === spdSamples[2]) out = med;   /* 3개 모두 같은 안정 구간은 지연 없이 */
+    else out = prev * 0.35 + med * 0.65;                                /* EMA */
+    out = Math.round(out);
+    if (out < SPEED_MIN_KMH) out = 0;
+    setSpeed(out, src);
+  }
+  /* 2회 연속 확인된 급가속·급감속: 필터를 새 값으로 즉시 리셋하고 따라간다 */
+  function snapSpeed(kmh, src) {
+    var v = (kmh < SPEED_MIN_KMH) ? 0 : kmh;
+    spdLastRaw = v;
+    spdSamples = [v];
+    spdZeroStreak = (v === 0) ? 1 : 0;
+    setSpeed(Math.round(v), src);
+  }
+  /* 비현실적 급점프 판정: 1회성 스파이크는 버리고(이전 표시 유지),
+     같은 방향으로 2회 연속 유지되면 진짜 급가속·급감속으로 보고 즉시 따라간다. */
+  function gateSpeedJump(kmh, dt, jerkLimit, src) {
+    if (speedShown === null || spdLastRaw === null) {
+      spdPending = null;
+      acceptSpeed(kmh, src);
+      return;
+    }
+    if (!(dt > 0)) dt = 1;
+    var jump = Math.abs(kmh - spdLastRaw) / dt;
+    if (jump <= jerkLimit) {
+      spdPending = null;
+      acceptSpeed(kmh, src);
+      return;
+    }
+    var dir = (kmh >= spdLastRaw) ? 1 : -1;
+    if (spdPending !== null && spdPending.dir === dir) {
+      spdPending = null;
+      snapSpeed(kmh, src);
+      return;
+    }
+    spdPending = { dir: dir };   /* 1회성 후보로 보류 — 이번 값은 무시 */
+  }
   function onSpeedPos(pos) {
     var c = pos && pos.coords;
     if (!c) return;
     var acc = Number(c.accuracy);
-    /* 정확도가 150m 보다 나쁘면 값이 튀지 않게 보호: 이전 값 유지, 없으면 -- */
-    if (isFinite(acc) && acc > 150) {
+    if (!isFinite(acc)) return;   /* 정확도 없는 좌표는 신뢰 불가 — 보류 */
+    var raw = c.speed;
+    var rawNum = (raw === null || raw === undefined || raw === '') ? NaN : Number(raw);
+    var hasGpsSpeed = isFinite(rawNum) && rawNum >= 0;
+
+    /* 정확도 필터: 기기 speed 가 있으면 50m, 좌표 계산만 쓸 때는 35m */
+    if (acc > (hasGpsSpeed ? SPEED_ACC_WITH_SPEED : SPEED_ACC_CALC)) {
       if (speedShown === null) setSpeed(null);
       return;
     }
     var lat = Number(c.latitude), lng = Number(c.longitude);
     var ts = Number(pos.timestamp);
     if (!isFinite(ts)) ts = Date.now();
-    var cur = (isFinite(lat) && isFinite(lng)) ? { lat: lat, lng: lng, ts: ts } : null;
+    var cur = (isFinite(lat) && isFinite(lng)) ? { lat: lat, lng: lng, ts: ts, acc: acc } : null;
+
+    speedLastValidAt = Date.now();   /* 유효 GPS 살아 있음 — 12초 끊김 타이머 리셋 */
+    speedAcc = acc;
 
     /* 1순위: 기기·브라우저가 제공한 speed (m/s → km/h) */
-    var raw = c.speed;
-    var rawNum = (raw === null || raw === undefined || raw === '') ? NaN : Number(raw);
-    if (isFinite(rawNum) && rawNum >= 0) {
+    if (hasGpsSpeed) {
       if (cur) prevPos = cur;
       var kmh = rawNum * 3.6;
-      if (kmh < 3) kmh = 0;   /* 저속 노이즈 필터: 3km/h 미만은 0 */
-      setSpeed(Math.round(kmh), 'gps');
+      var gdt = (cur && spdLastTs !== null) ? (cur.ts - spdLastTs) / 1000 : 0;
+      if (cur) spdLastTs = cur.ts;
+      gateSpeedJump(kmh, gdt, SPEED_JERK_GPS, 'gps');
       return;
     }
 
     /* 2순위(백업): speed 가 null/NaN 이면 직전 좌표와의 Haversine 거리(m) ÷ 시간(s) × 3.6 */
-    if (!cur) { setSpeed(null); return; }
+    if (!cur) return;
     if (!prevPos) { prevPos = cur; return; }   /* 첫 수신: 기준점만 잡고 보류 */
     var dt = (cur.ts - prevPos.ts) / 1000;
-    if (!(dt >= 0.8 && dt <= 15)) {
-      /* 너무 짧은 간격은 기준점을 유지해 다음 수신과 누적, 너무 오래된 기준점은 새 좌표로 교체 */
-      if (!(dt >= 0 && dt < 0.8)) prevPos = cur;
-      return;
-    }
+    if (dt < 0) { prevPos = cur; return; }      /* 시각 역행: 기준점 교체 */
+    if (dt < 1.0) return;                       /* 1초 미만 간격: 기준점 유지해 다음 수신과 누적 */
+    if (dt > 10.0) { prevPos = cur; return; }   /* 오래된 기준점은 교체 */
     var dist = haversineM(prevPos.lat, prevPos.lng, cur.lat, cur.lng);
+    var prevAcc = Number(prevPos.acc);
+    var jitterFloor = Math.max(6, Math.max(acc, isFinite(prevAcc) ? prevAcc : acc) * 0.8);
     prevPos = cur;
-    var calc = dist / dt * 3.6;
-    if (calc > 200) return;    /* 이상치(튀는 값) 버림: 이전 값 유지 */
-    if (calc < 3) calc = 0;    /* 저속 노이즈 필터: 3km/h 미만은 0 */
-    setSpeed(Math.round(calc), 'calc');
+    spdLastTs = cur.ts;
+    var calc;
+    if (dist < jitterFloor) {
+      calc = 0;   /* 오차 반경 안의 지터 = 정차로 보고 0 */
+    } else {
+      calc = dist / dt * 3.6;
+      if (calc > SPEED_MAX_KMH) return;   /* 비현실적 스파이크 버림: 이전 값 유지 */
+    }
+    gateSpeedJump(calc, dt, SPEED_JERK_CALC, 'calc');
   }
   function onSpeedErr() {
     /* 권한 거부·위치 미지원 등 — 팝업 없이 조용히 -- */
+    resetSpeedState();
     setSpeed(null);
+  }
+  function startSpeedStaleTimer() {
+    stopSpeedStaleTimer();
+    speedStaleTimer = setInterval(function () {
+      if (speedLastValidAt && (Date.now() - speedLastValidAt) >= SPEED_STALE_MS) {
+        resetSpeedState();
+        speedLastValidAt = 0;
+        setSpeed(null);   /* 12초 이상 유효 GPS 없음 — 묵은 숫자 대신 -- */
+      }
+    }, 1000);
+  }
+  function stopSpeedStaleTimer() {
+    if (speedStaleTimer !== null) { clearInterval(speedStaleTimer); speedStaleTimer = null; }
   }
   function startSpeedWatch() {
     if (speedWatchId !== null) return;
     if (!navigator.geolocation || !navigator.geolocation.watchPosition) return;
     try {
       speedWatchId = navigator.geolocation.watchPosition(onSpeedPos, onSpeedErr, {
-        enableHighAccuracy: true, maximumAge: 1000, timeout: 10000
+        enableHighAccuracy: true, maximumAge: 0, timeout: 10000   /* 묵은 캐시 좌표 차단 */
       });
+      startSpeedStaleTimer();
     } catch (e) {
       speedWatchId = null;
+      resetSpeedState();
       setSpeed(null);
     }
   }
@@ -886,6 +996,7 @@ PAGES_JS = r"""
       try { navigator.geolocation.clearWatch(speedWatchId); } catch (e) {}
     }
     speedWatchId = null;
+    stopSpeedStaleTimer();
   }
   setSpeed(null);
   if (document.hidden) {
@@ -896,8 +1007,10 @@ PAGES_JS = r"""
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) {
       stopSpeedWatch();
+      resetSpeedState();
       setSpeed(null);   /* 다시 볼 때 묵은 속도가 남지 않게 -- 로 */
     } else {
+      speedLastValidAt = 0;
       startSpeedWatch();
     }
   });
@@ -1244,7 +1357,7 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" widt
 """
 
 SW_JS = r"""/* 차량 대시보드 서비스 워커 — 네트워크 우선, 오프라인일 때만 캐시 */
-const CACHE = 'car-dashboard-v12';
+const CACHE = 'car-dashboard-v13';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 /* GitHub Pages 는 cache-control: max-age=600 이라 일반 fetch 는 최대 10분 묵은 HTML 을 준다.
