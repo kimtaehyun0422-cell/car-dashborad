@@ -384,7 +384,7 @@ body::before {
    수신 전 대기 · gps/calc ±정확도m raw:속도 · 정확도 컷 · 오류 코드 · 15초 끊김을 사진 한 장으로 확인한다. */
 .speed-diag {
   align-self: center; flex: 0 1 auto; min-width: 0;
-  font-size: 10.5px; font-weight: 500; letter-spacing: 0; line-height: 1.1;
+  font-size: 10.5px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.1;   /* v17: 'v17 · gps ±120m raw:120.0' 1px 넘침 방지 */
   color: var(--quiet); opacity: .65;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
@@ -712,7 +712,7 @@ html[data-theme="light"] .brand { color: #4D5662; }
       <section class="panel speed" id="speedBox" aria-label="GPS 속도계">
         <span class="speed-val"><span class="speed-num" id="speedNum">--</span><span class="speed-unit">km/h</span></span>
         <span class="speed-tag"><span class="speed-dot" aria-hidden="true"></span>GPS</span>
-        <span class="speed-diag" id="speedDiag">v16 · 대기</span>
+        <span class="speed-diag" id="speedDiag">v17 · 대기</span>
       </section>
     </section>
 
@@ -1708,19 +1708,29 @@ html[data-theme="light"] .brand { color: #4D5662; }
   var spdSamples = [];     /* 최근 3개 유효 샘플 — 3점 중앙값으로 1회성 스파이크 제거 */
   var spdZeroStreak = 0;   /* 중앙값 0 연속 횟수 — 정차 스냅 판정 */
   var spdPending = null;   /* {dir} 1회성 급점프 후보 — 같은 방향 2회 연속이면 채택 */
+  var stillSumLat = 0, stillSumLng = 0, stillN = 0;  /* v17: 정차 구간 표본 누적 합 — 기준점을 지터 극단이 아닌 무게중심(centroid)에 두기 위한 것 */
+  var departPend = null;   /* v17: 정차→출발 첫 문턱 초과 표본 {ts, dist} — 다음 표본과의 거리 증가(기울기)로 출발 속도를 계산 */
+  var stillLastDist = 0;   /* v17: 정차 창 안 마지막 표본의 기준점 거리(m) — 저정밀 완만 주행(15km/h) 확장 판정용 */
   var speedLastValidAt = 0;   /* 마지막 유효 GPS 수신(벽시계 ms) — 15초 끊김 판정 */
   var speedStaleTimer = null;
   var SPEED_ACC_WITH_SPEED = 120;  /* 기기 speed 동반 시 허용 정확도(m) — v16: 80→120 */
   var SPEED_ACC_CALC = 150;        /* 좌표 계산으로만 구할 때 허용 정확도(m) — v16: 60→150 */
   var SPEED_STALE_MS = 15000;      /* 15초 이상 유효 GPS 없으면 -- 로 */
-  var SPEED_STOP_HOLD = 3.5;       /* 정밀 구간(acc<=60): 오차 반경 안 정지가 이 시간 넘으면 진짜 정차로 보고 0 */
+  var SPEED_STOP_HOLD = 3.5;       /* 정밀 구간(acc<=60) 정차 판정 유지 시간 최소(s) — v17: 정차 상태에선 jitterFloor/4.0, 최대 12s */
   /* v16: 저정밀 구간(60 < acc <= 150, 예: ±78m·c.speed 없음) 전용 누적 이동창.
-     1초 차이 계산은 오차로 속도가 튀므로 앵커를 더 오래 유지하고, 문턱을 넘었을 때 누적 시간 dt 로 계산한다. */
+     1초 차이 계산은 오차로 속도가 튀므로 앵커를 더 오래 유지하고, 문턱을 넘었을 때 누적 시간 dt 로 계산한다.
+     v17: 정차 상태에선 stopHold = max(8, min(jitterFloor/3.6, 15.5)) — acc=45~100m 에서 15~40km/h 출발이
+     문턱을 넘기 전에 기준점이 리셋돼 0 에 갇히던 버그를 고친다. */
   var SPEED_LOW_ACC = 60;          /* 이 정확도 초과(계산 경로)는 저정밀 구간 */
   var SPEED_LOW_JITTER_MIN = 25;   /* 저정밀 지터 문턱 최소(m) */
   var SPEED_LOW_JITTER_MAX = 55;   /* 저정밀 지터 문턱 최대(m) — acc 100m 이상은 55m 고정 */
-  var SPEED_LOW_STOP_HOLD = 8.0;   /* 저정밀 구간 정차 판정 유지 시간(s) */
-  var SPEED_LOW_MAX_DT = 16;       /* 저정밀 앵커 최대 유지(s) — 43m/16s ≈ 10km/h 저속까지 누적 */
+  var SPEED_LOW_STOP_HOLD = 8.0;   /* 저정밀 구간 정차 판정 유지 시간 최소(s) */
+  var SPEED_LOW_STOP_DIV = 4.5;    /* v17: 저정밀 stopHold = jitterFloor/4.5 (≈16km/h 기준, plan 지침) — 그보다 느린 주행은 아래 완만 확장 규칙으로 누적 */
+  var SPEED_LOW_STOP_HOLD_MAX = 14.0; /* v17: 저정밀 stopHold 상한(s) */
+  var SPEED_LOW_MAX_DT = 18;       /* 저정밀 앵커 최대 유지(s) — stopHold 상한(14)+완만 확장 여유 */
+  var SPEED_STOP_DIV = 4.0;        /* v17: 정밀 정차 상태 stopHold = max(3.5, min(jitterFloor/4.0, 12)) — 시속 14.4km/h 기준 */
+  var SPEED_STOP_HOLD_MAX = 12.0;  /* v17: 정밀 구간 stopHold 상한(s) */
+  var SPEED_DEPART_MIN_KMH = 5;    /* v17: 정차→출발 인정 최소 평균 속도(km/h) */
   var SPEED_MAX_KMH = 160;         /* 시내·고속 비현실적 스파이크 상한 */
   var SPEED_JERK_GPS = 20;         /* 기기 speed 경로 비현실적 가감속 한계(km/h/s) */
   var SPEED_JERK_CALC = 18;        /* 좌표 계산 경로 비현실적 가감속 한계(km/h/s) */
@@ -1748,17 +1758,17 @@ html[data-theme="light"] .brand { color: #4D5662; }
     var txt;
     if (speedDiagMode === 'ok') {
       var rawTxt = (speedDiagRaw === null) ? 'raw:-' : ('raw:' + speedDiagRaw.toFixed(1));
-      txt = 'v16 · ' + (speedDiagSrc || 'gps') + ' ±' + Math.round(speedDiagAcc) + 'm ' + rawTxt;
+      txt = 'v17 · ' + (speedDiagSrc || 'gps') + ' ±' + Math.round(speedDiagAcc) + 'm ' + rawTxt;
     } else if (speedDiagMode === 'cut') {
-      txt = 'v16 · 컷 ±' + Math.round(speedDiagAcc) + 'm s:' + (speedDiagCutHasSpeed ? '있음' : '-');
+      txt = 'v17 · 컷 ±' + Math.round(speedDiagAcc) + 'm s:' + (speedDiagCutHasSpeed ? '있음' : '-');
     } else if (speedDiagMode === 'err') {
       var nm = (speedDiagErrCode === 1) ? 'err1(권한)' : (speedDiagErrCode === 2) ? 'err2(불가)' :
                (speedDiagErrCode === 3) ? 'err3(시간초과)' : ('err' + speedDiagErrCode);
-      txt = 'v16 · ' + nm + ' ' + speedDiagElapsed(speedDiagLastOkAt || speedDiagStartAt) + 's';
+      txt = 'v17 · ' + nm + ' ' + speedDiagElapsed(speedDiagLastOkAt || speedDiagStartAt) + 's';
     } else if (speedDiagMode === 'stale') {
-      txt = 'v16 · 끊김 ' + speedDiagElapsed(speedDiagStaleAt) + 's';
+      txt = 'v17 · 끊김 ' + speedDiagElapsed(speedDiagStaleAt) + 's';
     } else {
-      txt = 'v16 · 대기';
+      txt = 'v17 · 대기';
     }
     speedDiagEl.textContent = txt;
   }
@@ -1807,7 +1817,7 @@ html[data-theme="light"] .brand { color: #4D5662; }
       /* 디버그·확인용 내부 상태(화면 UI 는 '62 km/h · GPS' 그대로) — title 에 acc·src 만 */
       var state = (v === null) ? 'waiting' : ((v === 0 ? 'stopped' : 'moving') + ':' + (speedSrc || 'gps'));
       var accTxt = (v !== null && speedAcc !== null && isFinite(speedAcc)) ? (' · ±' + Math.round(speedAcc) + 'm') : '';
-      speedBox.setAttribute('title', 'GPS 속도계 v16 · ' + state + accTxt);
+      speedBox.setAttribute('title', 'GPS 속도계 v17 · ' + state + accTxt);
       speedBox.setAttribute('data-source', v === null ? '' : (speedSrc || ''));
     }
   }
@@ -1818,6 +1828,9 @@ html[data-theme="light"] .brand { color: #4D5662; }
     spdSamples = [];
     spdZeroStreak = 0;
     spdPending = null;
+    stillSumLat = 0; stillSumLng = 0; stillN = 0;
+    departPend = null;
+    stillLastDist = 0;
     speedAcc = null;
   }
   function toRad(deg) { return deg * Math.PI / 180; }
@@ -1828,6 +1841,24 @@ html[data-theme="light"] .brand { color: #4D5662; }
             Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
             Math.sin(dLng / 2) * Math.sin(dLng / 2);
     return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+  /* v17: 정차 구간 표본 누적(centroid) 관리 — 기준점을 정차 표본들의 무게중심에 두어 ±지터가 문턱을 넘지 않게 */
+  function resetStillWindow(cur) {
+    stillSumLat = cur ? cur.lat : 0;
+    stillSumLng = cur ? cur.lng : 0;
+    stillN = cur ? 1 : 0;
+    departPend = null;
+    stillLastDist = 0;
+  }
+  function pushStillSample(cur) {
+    stillSumLat += cur.lat;
+    stillSumLng += cur.lng;
+    stillN += 1;
+  }
+  function stillCentroid(cur) {
+    var n = stillN + (cur ? 1 : 0);
+    if (n <= 0) return { lat: cur.lat, lng: cur.lng };
+    return { lat: (stillSumLat + (cur ? cur.lat : 0)) / n, lng: (stillSumLng + (cur ? cur.lng : 0)) / n };
   }
   function medianOf(arr) {
     var a = arr.slice().sort(function (x, y) { return x - y; });
@@ -1926,7 +1957,7 @@ html[data-theme="light"] .brand { color: #4D5662; }
 
     /* 1순위: 기기·브라우저가 제공한 speed (m/s → km/h) */
     if (hasGpsSpeed) {
-      if (cur) anchorPos = cur;
+      if (cur) { anchorPos = cur; resetStillWindow(cur); }
       var kmh = rawNum * 3.6;
       var gdt = (cur && spdLastTs !== null) ? (cur.ts - spdLastTs) / 1000 : 0;
       if (cur) spdLastTs = cur.ts;
@@ -1938,40 +1969,97 @@ html[data-theme="light"] .brand { color: #4D5662; }
        v14: 매 틱 기준점을 덮어쓰지 않고 누적한다. 1초 사이의 이동이 정확도 여유(jitterFloor)보다 작아도
        3.5초까지는 기준점을 유지해 이동을 누적하므로, 1초 주기 30~72km/h 주행이 0으로 지워지지 않는다. */
     if (!cur) return;
-    if (!anchorPos) { anchorPos = cur; return; }   /* 첫 수신: 기준점만 잡고 보류 */
+    if (!anchorPos) { anchorPos = cur; resetStillWindow(cur); return; }   /* 첫 수신: 기준점만 잡고 보류 */
     var dt = (cur.ts - anchorPos.ts) / 1000;
-    if (dt < 0) { anchorPos = cur; return; }        /* 시각 역행: 기준점 교체 */
+    if (dt < 0) { anchorPos = cur; resetStillWindow(cur); return; }        /* 시각 역행: 기준점 교체 */
     if (dt < 1.0) return;                           /* 1초 미만 간격: 기준점 유지해 다음 수신과 누적 */
     var dist = haversineM(anchorPos.lat, anchorPos.lng, cur.lat, cur.lng);
     var prevAcc = Number(anchorPos.acc);
     var maxAcc = Math.max(acc, isFinite(prevAcc) ? prevAcc : acc);
-    /* v16: 앵커 또는 현재가 저정밀(60m 초과)이면 저정밀 전용 누적창 — 문턱·정차 유지·최대 dt 를 따로 쓴다 */
+    /* v16: 앵커 또는 현재가 저정밀(60m 초과)이면 저정밀 전용 누적창 — 문턱·정차 유지·최대 dt 를 따로 쓴다
+       v17: 정차 상태(speedShown null 또는 0)에선 stopHold 를 jitterFloor/4 이상으로 늘려 acc=45m·30km/h 출발이
+       문턱을 넘기 전에 기준점이 리셋돼 0 에 갇히던 버그를 고친다. */
     var lowBand = lowAcc || maxAcc > SPEED_LOW_ACC;
+    var stoppedState = (speedShown === null || spdLastRaw === null || spdLastRaw === 0);
     var jitterFloor, stopHold, maxDt;
     if (lowBand) {
       jitterFloor = Math.max(SPEED_LOW_JITTER_MIN, Math.min(maxAcc * 0.55, SPEED_LOW_JITTER_MAX));
-      stopHold = SPEED_LOW_STOP_HOLD;
+      stopHold = Math.max(SPEED_LOW_STOP_HOLD, Math.min(jitterFloor / SPEED_LOW_STOP_DIV, SPEED_LOW_STOP_HOLD_MAX));
       maxDt = SPEED_LOW_MAX_DT;
     } else {
       jitterFloor = Math.max(8, maxAcc * 0.65);
       /* 정차(또는 첫 수신) 상태에서는 정확도 반지름(maxAcc)을 넘어야 출발로 인정 — 정차 중 지터(±acc)를 속도로 오인하지 않게 */
-      if (speedShown === null || spdLastRaw === 0) jitterFloor = Math.max(jitterFloor, maxAcc);
-      stopHold = SPEED_STOP_HOLD;
-      maxDt = 10.0;
+      if (stoppedState) jitterFloor = Math.max(jitterFloor, maxAcc);
+      /* v17: 주행 중에도 같은 정합식 — acc=45m 저속(20~30km/h) 주행이 3.5초 창에서 문턱을 못 넘어 0 으로 리셋되던 것도 함께 방지 */
+      stopHold = Math.max(SPEED_STOP_HOLD, Math.min(jitterFloor / SPEED_STOP_DIV, SPEED_STOP_HOLD_MAX));
+      maxDt = Math.max(10.0, stopHold + 2.0);
     }
+    /* v17: 정차 상태에선 기준점이 오래돼도(dist/dt 는 슬로프로 보정) 버리지 않고 충분히 누적 — 출발 직전까지 정차가
+       길었어도 첫 문턱 초과 표본을 놓치지 않게 한다. */
+    if (stoppedState) maxDt = Math.max(maxDt, stopHold * 2 + 2.0);
     if (dist < jitterFloor) {
-      if (dt < stopHold) return;      /* 아직 이동 누적 중 — 기준점과 이전 표시값 유지(0으로 깎지 않음) */
+      /* v17: stopHold 가 지났어도 거리가 문턱의 절반 이상이고 계속 커지면 느린 주행(출발 직후 문턱 미달 포함) —
+         기준점을 유지하고 maxDt 까지 더 누적한다(정차 지터는 거리가 절반 미만이거나 커지지 않아 여기 안 걸린다) */
+      if ((stoppedState || lowBand) && dt >= stopHold && dist >= jitterFloor * 0.5 && dist > stillLastDist + 1.5 && dt < maxDt) {
+        stillLastDist = dist;
+        return;
+      }
+      if (stoppedState) {
+        departPend = null;             /* 문턱 안으로 되돌아온 표본 — 출발 후보 취소(지터·1회성 스파이크) */
+        if (dt < stopHold) { pushStillSample(cur); stillLastDist = dist; return; }   /* 아직 이동 누적 중 — 기준점과 이전 표시값 유지(0으로 깎지 않음) */
+        /* stopHold 넘게 오차 반경 안: 진짜 정차 — 기준점을 이 구간 표본들의 무게중심(centroid)으로.
+           v17: 기준점을 현재 표본 하나로 두면 ±지터의 반대 극단(최대 2×진폭)이 문턱을 넘어 가짜 출발이 된다. */
+        var cen = stillCentroid(cur);
+        anchorPos = { lat: cen.lat, lng: cen.lng, ts: cur.ts, acc: cur.acc };
+        spdLastTs = cur.ts;
+        resetStillWindow(cur);
+        gateSpeedJump(0, dt, SPEED_JERK_CALC, 'calc', lowBand);
+        return;
+      }
+      /* 주행 중: 아직 문턱 안 — v17: 표시 중인 속도보다 이동이 터무니없이 작으면(정지 heuristic) 정차로 스냅 */
+      if (dt < stopHold) {
+        if (dt >= SPEED_STOP_HOLD && spdLastRaw > 0 && dist < (spdLastRaw / 3.6) * dt * 0.5) {
+          anchorPos = cur; spdLastTs = cur.ts; resetStillWindow(cur);
+          snapSpeed(0, 'calc');
+          return;
+        }
+        stillLastDist = dist;
+        return;      /* 아직 이동 누적 중 — 기준점과 이전 표시값 유지(0으로 깎지 않음) */
+      }
       anchorPos = cur;                /* stopHold 넘게 오차 반경 안: 진짜 정차 — 기준점을 현재 위치로 */
       spdLastTs = cur.ts;
-      gateSpeedJump(0, dt, SPEED_JERK_CALC, 'calc', lowBand);
+      resetStillWindow(cur);
+      snapSpeed(0, 'calc');           /* v17: 주행→정차는 첫 stopHold 판정에서 바로 0 스냅(3점 중앙값 지연 제거) */
       return;
     }
-    if (dt > maxDt) { anchorPos = cur; return; }    /* 오래된 기준점은 교체(예: 긴 터널 뒤 첫 수신) */
+    if (dt > maxDt) { anchorPos = cur; resetStillWindow(cur); return; }    /* 오래된 기준점은 교체(예: 긴 터널 뒤 첫 수신) */
     var calc = dist / dt * 3.6;
     if (calc > SPEED_MAX_KMH) return;               /* 비현실적 스파이크 버림: 기준점·이전 값 유지 */
+    if (stoppedState) {
+      /* v17: 정차→출발. v16 은 dist/dt 로 속도를 계산했는데, 기준점 시각이 정차 중 표본이라 dt 에 정차 시간이
+         섞여 30km/h 출발이 15~20km/h 로 깎였다. 문턱을 넘은 표본과 다음 표본의 거리 차이(기울기)로 속도를 낸다. */
+      if (calc < SPEED_DEPART_MIN_KMH) return;      /* 평균 속도가 너무 낮으면 출발 아님 — 기준점 유지 */
+      if (departPend === null) {
+        departPend = { ts: cur.ts, dist: dist };     /* 첫 문턱 초과 표본 — 다음 표본에서 확인 */
+        return;
+      }
+      var pdt = (cur.ts - departPend.ts) / 1000;
+      if (pdt < 0.5) return;
+      var vEst = (dist - departPend.dist) / pdt * 3.6;
+      if (dist > departPend.dist && vEst >= SPEED_DEPART_MIN_KMH && vEst <= SPEED_MAX_KMH) {
+        departPend = null;
+        spdLastTs = cur.ts;
+        anchorPos = cur;
+        resetStillWindow(cur);
+        snapSpeed(vEst, 'calc');                    /* 0 → 출발 속도 즉시 반영(묵은 0 샘플이 중앙값을 0 으로 끌던 문제 제거) */
+        return;
+      }
+      departPend = { ts: cur.ts, dist: dist };       /* 속도가 안 맞으면 이 표본을 새 기준으로 다시 확인 */
+      return;
+    }
     spdLastTs = cur.ts;
     /* 채택(또는 2회 확인 스냅)된 표본만 기준점을 전진 — 1회성 스파이크로 기준점이 튀지 않게 */
-    if (gateSpeedJump(calc, dt, SPEED_JERK_CALC, 'calc', lowBand)) anchorPos = cur;
+    if (gateSpeedJump(calc, dt, SPEED_JERK_CALC, 'calc', lowBand)) { anchorPos = cur; }
   }
   function onSpeedErr(err) {
     /* v15 진단: 오류 코드(1 권한 / 2 불가 / 3 시간초과) + 마지막 성공 후 경과초 표시 */
