@@ -1012,7 +1012,7 @@ def build_html() -> str:
       {ic('FOOD')}
       <span class="act-txt"><span class="act-label" data-label>목적지</span><span class="act-sub" data-sub>미설정</span></span>
     </a>
-    <a class="act is-map" href="intent://navigation?&amp;appname=car_dash#Intent;scheme=nmap;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=com.nhn.android.nmap;end">
+    <a class="act is-map" href="nmap://navigation?appname=https%3A%2F%2Fkimtaehyun0422-cell.github.io%2Fcar-dashborad%2F">
       {ic('NAV')}
       <span class="act-txt"><span class="act-label">네이버지도</span><span class="act-sub">안전운행 바로 시작</span></span>
     </a>
@@ -1075,7 +1075,7 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" widt
 """
 
 SW_JS = r"""/* 차량 대시보드 서비스 워커 — 네트워크 우선, 오프라인일 때만 캐시 */
-const CACHE = 'car-dashboard-v18';
+const CACHE = 'car-dashboard-v19';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 /* GitHub Pages 는 cache-control: max-age=600 이라 일반 fetch 는 최대 10분 묵은 HTML 을 준다.
