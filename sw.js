@@ -1,5 +1,5 @@
 /* 차량 대시보드 서비스 워커 — 네트워크 우선, 오프라인일 때만 캐시 */
-const CACHE = 'car-dashboard-v20';
+const CACHE = 'car-dashboard-v21';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 /* GitHub Pages 는 cache-control: max-age=600 이라 일반 fetch 는 최대 10분 묵은 HTML 을 준다.

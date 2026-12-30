@@ -770,10 +770,33 @@ WAKELOCK_JS = r"""
 (function () {
   'use strict';
   /* Android Chrome: navigator.wakeLock.request('screen') 로 FLAG_KEEP_SCREEN_ON 을 요청해
-     화면 자동 꺼짐과 9분 30초 직전 디밍을 막는다. UI 변화 없음, 실패는 조용히 무시한다. */
+     화면 자동 꺼짐과 9분 30초 직전 디밍을 막는다.
+     v21: navigator.getBattery() 로 충전 중(charging === true)일 때만 유지하고, chargingchange 로
+     충전이 해제되면 즉시 release() 한다. getBattery 미지원·실패 환경은 기존처럼 항상 유지.
+     UI 변화 없음, 실패는 조용히 무시한다. */
   var wakeLockSentinel = null;
   var wakeLockPending = null;
   var wakeLockSupported = !!(navigator && 'wakeLock' in navigator && navigator.wakeLock && typeof navigator.wakeLock.request === 'function');
+  var battery = null;
+  var chargeMode = 'pending'; /* pending: getBattery 응답 대기 | tracked: charging 추적 | unsupported: 기존 동작 유지 */
+
+  function chargeAllowsWake() {
+    if (chargeMode === 'unsupported') return true;
+    if (chargeMode !== 'tracked' || !battery) return false;
+    return battery.charging === true;
+  }
+
+  function releaseWakeLock() {
+    var s = wakeLockSentinel;
+    wakeLockSentinel = null;
+    if (!s) return;
+    try {
+      if (!s.released) {
+        var rp = s.release();
+        if (rp && typeof rp.catch === 'function') rp.catch(function () {});
+      }
+    } catch (e) {}
+  }
 
   function clearWakeLock(sentinel) {
     if (sentinel && wakeLockSentinel !== sentinel) return;
@@ -783,6 +806,7 @@ WAKELOCK_JS = r"""
   function requestWakeLock() {
     if (!wakeLockSupported) return Promise.resolve(null);
     if (document.visibilityState !== 'visible') return Promise.resolve(null);
+    if (!chargeAllowsWake()) return Promise.resolve(null);
     if (wakeLockSentinel && !wakeLockSentinel.released) return Promise.resolve(wakeLockSentinel);
     if (wakeLockPending) return wakeLockPending;
     var req;
@@ -794,6 +818,14 @@ WAKELOCK_JS = r"""
     if (!req || typeof req.then !== 'function') return Promise.resolve(null);
     wakeLockPending = req.then(function (sentinel) {
       wakeLockPending = null;
+      if (!chargeAllowsWake()) {
+        /* 요청 대기 중 충전이 해제됐으면 받자마자 반납 */
+        try {
+          var rp = sentinel && sentinel.release ? sentinel.release() : null;
+          if (rp && typeof rp.catch === 'function') rp.catch(function () {});
+        } catch (e) {}
+        return null;
+      }
       wakeLockSentinel = sentinel;
       try {
         sentinel.addEventListener('release', function () {
@@ -809,31 +841,66 @@ WAKELOCK_JS = r"""
     return wakeLockPending;
   }
 
-  /* 1) 페이지 로드 시 1회 */
-  requestWakeLock();
+  function syncWakeLock() {
+    if (!chargeAllowsWake()) { releaseWakeLock(); return; }
+    if (document.visibilityState === 'visible' && !wakeLockSentinel) requestWakeLock();
+  }
 
-  /* 2) 화면이 다시 보이면 재획득 */
+  /* 0) 충전 상태 추적: charging === true 일 때만 Wake Lock 유지 */
+  if (wakeLockSupported && navigator && typeof navigator.getBattery === 'function') {
+    var bp = null;
+    try {
+      bp = navigator.getBattery();
+    } catch (e) { chargeMode = 'unsupported'; }
+    if (chargeMode !== 'unsupported') {
+      if (!bp || typeof bp.then !== 'function') {
+        chargeMode = 'unsupported';
+      } else {
+        bp.then(function (b) {
+          if (!b) { chargeMode = 'unsupported'; syncWakeLock(); return; }
+          battery = b;
+          chargeMode = 'tracked';
+          try {
+            battery.addEventListener('chargingchange', function () { syncWakeLock(); });
+          } catch (e) {}
+          syncWakeLock();
+        }).catch(function () {
+          chargeMode = 'unsupported';
+          syncWakeLock();
+        });
+      }
+    }
+  } else {
+    chargeMode = 'unsupported';
+  }
+
+  /* 1) 페이지 로드 시(충전 상태 확인 즉시) */
+  syncWakeLock();
+
+  /* 2) 화면이 다시 보이면 재획득(충전 중일 때만) */
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible') requestWakeLock();
+    if (document.visibilityState === 'visible') syncWakeLock();
   });
 
   /* 3) 첫 사용자 제스처(로드 직후 브라우저 정책으로 거부되는 경우 대응)에서 아직 미획득이면 재시도 */
   function onFirstGesture() {
-    if (!wakeLockSentinel) requestWakeLock();
+    if (!wakeLockSentinel) syncWakeLock();
   }
   document.addEventListener('pointerdown', onFirstGesture, { once: true, passive: true });
   document.addEventListener('click', onFirstGesture, { once: true, passive: true });
 
   /* 4) 60초 주기 안전 확인 */
   setInterval(function () {
-    if (document.visibilityState === 'visible' && !wakeLockSentinel) requestWakeLock();
+    syncWakeLock();
   }, 60000);
 
   /* expose for verification */
   window.__carDashWakeLock = {
     supported: wakeLockSupported,
     request: requestWakeLock,
-    isHeld: function () { return !!wakeLockSentinel && !wakeLockSentinel.released; }
+    isHeld: function () { return !!wakeLockSentinel && !wakeLockSentinel.released; },
+    isCharging: function () { return chargeMode === 'tracked' && battery ? battery.charging === true : null; },
+    chargeMode: function () { return chargeMode; }
   };
 })();
 """
@@ -1149,7 +1216,7 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" widt
 """
 
 SW_JS = r"""/* 차량 대시보드 서비스 워커 — 네트워크 우선, 오프라인일 때만 캐시 */
-const CACHE = 'car-dashboard-v20';
+const CACHE = 'car-dashboard-v21';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 /* GitHub Pages 는 cache-control: max-age=600 이라 일반 fetch 는 최대 10분 묵은 HTML 을 준다.
