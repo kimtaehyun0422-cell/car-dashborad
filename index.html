@@ -1646,6 +1646,78 @@ html[data-theme="light"] .brand { color: #4D5662; }
     });
   }
 })();
+
+
+
+(function () {
+  'use strict';
+  /* Android Chrome: navigator.wakeLock.request('screen') 로 FLAG_KEEP_SCREEN_ON 을 요청해
+     화면 자동 꺼짐과 9분 30초 직전 디밍을 막는다. UI 변화 없음, 실패는 조용히 무시한다. */
+  var wakeLockSentinel = null;
+  var wakeLockPending = null;
+  var wakeLockSupported = !!(navigator && 'wakeLock' in navigator && navigator.wakeLock && typeof navigator.wakeLock.request === 'function');
+
+  function clearWakeLock(sentinel) {
+    if (sentinel && wakeLockSentinel !== sentinel) return;
+    wakeLockSentinel = null;
+  }
+
+  function requestWakeLock() {
+    if (!wakeLockSupported) return Promise.resolve(null);
+    if (document.visibilityState !== 'visible') return Promise.resolve(null);
+    if (wakeLockSentinel && !wakeLockSentinel.released) return Promise.resolve(wakeLockSentinel);
+    if (wakeLockPending) return wakeLockPending;
+    var req;
+    try {
+      req = navigator.wakeLock.request('screen');
+    } catch (e) {
+      return Promise.resolve(null);
+    }
+    if (!req || typeof req.then !== 'function') return Promise.resolve(null);
+    wakeLockPending = req.then(function (sentinel) {
+      wakeLockPending = null;
+      wakeLockSentinel = sentinel;
+      try {
+        sentinel.addEventListener('release', function () {
+          clearWakeLock(sentinel);
+        });
+      } catch (e) {}
+      return sentinel;
+    }).catch(function () {
+      wakeLockPending = null;
+      wakeLockSentinel = null;
+      return null;
+    });
+    return wakeLockPending;
+  }
+
+  /* 1) 페이지 로드 시 1회 */
+  requestWakeLock();
+
+  /* 2) 화면이 다시 보이면 재획득 */
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') requestWakeLock();
+  });
+
+  /* 3) 첫 사용자 제스처(로드 직후 브라우저 정책으로 거부되는 경우 대응)에서 아직 미획득이면 재시도 */
+  function onFirstGesture() {
+    if (!wakeLockSentinel) requestWakeLock();
+  }
+  document.addEventListener('pointerdown', onFirstGesture, { once: true, passive: true });
+  document.addEventListener('click', onFirstGesture, { once: true, passive: true });
+
+  /* 4) 60초 주기 안전 확인 */
+  setInterval(function () {
+    if (document.visibilityState === 'visible' && !wakeLockSentinel) requestWakeLock();
+  }, 60000);
+
+  /* expose for verification */
+  window.__carDashWakeLock = {
+    supported: wakeLockSupported,
+    request: requestWakeLock,
+    isHeld: function () { return !!wakeLockSentinel && !wakeLockSentinel.released; }
+  };
+})();
 </script>
 </body>
 </html>

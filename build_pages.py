@@ -765,6 +765,80 @@ PAGES_JS = r"""
 """
 
 
+WAKELOCK_JS = r"""
+
+(function () {
+  'use strict';
+  /* Android Chrome: navigator.wakeLock.request('screen') 로 FLAG_KEEP_SCREEN_ON 을 요청해
+     화면 자동 꺼짐과 9분 30초 직전 디밍을 막는다. UI 변화 없음, 실패는 조용히 무시한다. */
+  var wakeLockSentinel = null;
+  var wakeLockPending = null;
+  var wakeLockSupported = !!(navigator && 'wakeLock' in navigator && navigator.wakeLock && typeof navigator.wakeLock.request === 'function');
+
+  function clearWakeLock(sentinel) {
+    if (sentinel && wakeLockSentinel !== sentinel) return;
+    wakeLockSentinel = null;
+  }
+
+  function requestWakeLock() {
+    if (!wakeLockSupported) return Promise.resolve(null);
+    if (document.visibilityState !== 'visible') return Promise.resolve(null);
+    if (wakeLockSentinel && !wakeLockSentinel.released) return Promise.resolve(wakeLockSentinel);
+    if (wakeLockPending) return wakeLockPending;
+    var req;
+    try {
+      req = navigator.wakeLock.request('screen');
+    } catch (e) {
+      return Promise.resolve(null);
+    }
+    if (!req || typeof req.then !== 'function') return Promise.resolve(null);
+    wakeLockPending = req.then(function (sentinel) {
+      wakeLockPending = null;
+      wakeLockSentinel = sentinel;
+      try {
+        sentinel.addEventListener('release', function () {
+          clearWakeLock(sentinel);
+        });
+      } catch (e) {}
+      return sentinel;
+    }).catch(function () {
+      wakeLockPending = null;
+      wakeLockSentinel = null;
+      return null;
+    });
+    return wakeLockPending;
+  }
+
+  /* 1) 페이지 로드 시 1회 */
+  requestWakeLock();
+
+  /* 2) 화면이 다시 보이면 재획득 */
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') requestWakeLock();
+  });
+
+  /* 3) 첫 사용자 제스처(로드 직후 브라우저 정책으로 거부되는 경우 대응)에서 아직 미획득이면 재시도 */
+  function onFirstGesture() {
+    if (!wakeLockSentinel) requestWakeLock();
+  }
+  document.addEventListener('pointerdown', onFirstGesture, { once: true, passive: true });
+  document.addEventListener('click', onFirstGesture, { once: true, passive: true });
+
+  /* 4) 60초 주기 안전 확인 */
+  setInterval(function () {
+    if (document.visibilityState === 'visible' && !wakeLockSentinel) requestWakeLock();
+  }, 60000);
+
+  /* expose for verification */
+  window.__carDashWakeLock = {
+    supported: wakeLockSupported,
+    request: requestWakeLock,
+    isHeld: function () { return !!wakeLockSentinel && !wakeLockSentinel.released; }
+  };
+})();
+"""
+
+
 def _replace_once(text: str, old: str, new: str, label: str) -> str:
     if old not in text:
         raise SystemExit(f"patch target not found: {label}")
@@ -908,7 +982,7 @@ def build_weather_js() -> str:
 
 def build_html() -> str:
     weather_js = build_weather_js()
-    script = SETUP_JS + "\n" + SHARED_JS + "\n" + weather_js + "\n" + PAGES_JS
+    script = SETUP_JS + "\n" + SHARED_JS + "\n" + weather_js + "\n" + PAGES_JS + "\n" + WAKELOCK_JS
 
     weather = f"""
       <div class="p-head">
@@ -1075,7 +1149,7 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" widt
 """
 
 SW_JS = r"""/* 차량 대시보드 서비스 워커 — 네트워크 우선, 오프라인일 때만 캐시 */
-const CACHE = 'car-dashboard-v19';
+const CACHE = 'car-dashboard-v20';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
 /* GitHub Pages 는 cache-control: max-age=600 이라 일반 fetch 는 최대 10분 묵은 HTML 을 준다.
